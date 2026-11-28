@@ -14846,7 +14846,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     var _probe = lines.slice(0, 40).join('\n');
     if (_probe.indexOf(',') < 0) { var _dl = (_probe.match(/\t/g) || []).length >= (_probe.match(/;/g) || []).length ? '\t' : ';'; lines = lines.map(function(l){ return l.split(_dl).join(','); }); }
     // Browsers reject "11/18/2025 12:00AM" (no space before AM/PM) — SCE writes it that way.
-    var _ts = function(x){ return Date.parse(String(x).replace(/(\d)\s*(AM|PM)\b/i, '$1 $2')); };
+    var _ts = function(x){ x = String(x).trim(); if (/^\d{4}-\d{2}-\d{2} \d/.test(x)) x = x.replace(' ', 'T'); return Date.parse(x.replace(/(\d)\s*(AM|PM)\b/i, '$1 $2')); };
     var _sp0 = function(l){ return l.split(',').map(function(x){ return x.replace(/^"|"$/g,'').trim(); }); };
     // Header = a keyword line made of SHORT column names whose next non-blank line starts with a real date.
     // (SCE's file opens with a long prose paragraph that mentions "usage" and "date" — it must not win.)
@@ -14855,13 +14855,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       var _f = _sp0(lines[i]); if (_f.length < 2 || _f.some(function(x){ return x.length > 60; })) continue;
       var _n = i + 1; while (_n < lines.length && !lines[_n].trim()) _n++;
       // The first column is not always the date: SDG&E's file starts each row with a TYPE column ("Electric usage").
-      if (_n < lines.length && _sp0(lines[_n]).slice(0, 4).some(function(x){ return /\d[\/-]\d/.test(x) && !isNaN(_ts(x)); })) { hi = i; break; }
+      if (_n < lines.length && _sp0(lines[_n]).some(function(x){ return /\d[\/-]\d/.test(x) && !isNaN(_ts(x)); })) { hi = i; break; }
     }
     if (hi < 0) return rows;
     var sp = function(l){ return l.split(',').map(function(x){ return x.replace(/^"|"$/g,'').trim(); }); };
     var hd = sp(lines[hi]).map(function(x){ return x.toLowerCase(); });
     var find = function(re){ for (var k = 0; k < hd.length; k++) if (re.test(hd[k])) return k; return -1; };
-    var cDate = find(/date|^start|interval|ending|read time/), cTime = find(/start time|^time/), cType = find(/type|direction|flow/);
+    var cDate = find(/date|^start|interval|ending|read time/), cTime = find(/start time|^time/);
+    // Prefer a column whose first data value is a full date+time (NV Energy: "startTime" = "2025-11-26 00:00:00";
+    // its "intervalLength" column would otherwise match /interval/ first).
+    var _first = (function(){ for (var q = hi + 1; q < lines.length; q++) if (lines[q].trim()) return sp(lines[q]); return []; })();
+    for (var _k = 0; _k < hd.length; _k++) { if (/(date|start|time|interval|ending)/.test(hd[_k]) && !/(end|length)/.test(hd[_k]) && /\d[\/-]\d/.test(_first[_k] || '') && /\d:\d/.test(_first[_k] || '') && !isNaN(_ts(_first[_k]))) { cDate = _k; cTime = -1; break; } }
+    var cType = find(/powerflow|direction|flow/); if (cType < 0) cType = find(/type/);
+    // NV Energy exports average kW per interval ("unit" = KW), not kWh: convert after the interval length is known.
+    var cUnit = find(/^units?$/), kwRows = false;
     // SCE: "Date" is date-only; "Energy Consumption time Period Start" carries the full timestamp.
     var cPer = find(/period start/); if (cPer > -1) { cDate = cPer; cTime = -1; }
     var vals = []; hd.forEach(function(h, k){ if (/(usage|value|kwh|deliver|receiv|export|generat|consum|energy|reading)/.test(h) && !/(cost|price|\$|temp|period|start|end|date|time|interval|meter|account|unit|quality|status)/.test(h)) vals.push(k); });
@@ -14874,10 +14881,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         var ex = /(receiv|export|generat|to grid)/.test(hd[k]) || (cType > -1 && /(export|generat|receiv|to grid)/i.test(c[cType]));
         var d = ex ? 'export' : 'import';
         if (v < 0) { v = -v; d = 'export'; }
-        rows.push({ t: ms, mins: 0, kwh: v, dir: d });
+        var _isKw = cUnit > -1 && /^kw$/i.test(c[cUnit] || ''); if (_isKw) kwRows = true;
+        rows.push({ t: ms, mins: 0, kwh: v, dir: d, kw: _isKw });
       });
     }
-    if (rows.length > 2) { var ts = rows.map(function(r){ return r.t; }).sort(function(a,b){ return a-b; }), best = 1e12; for (var q = 1; q < Math.min(ts.length, 400); q++) { var df = ts[q] - ts[q-1]; if (df > 0 && df < best) best = df; } var mn = Math.round(best / 60000) || 15; rows.forEach(function(r){ r.mins = mn; }); }
+    if (rows.length > 2) { var ts = rows.map(function(r){ return r.t; }).sort(function(a,b){ return a-b; }), best = 1e12; for (var q = 1; q < Math.min(ts.length, 400); q++) { var df = ts[q] - ts[q-1]; if (df > 0 && df < best) best = df; } var mn = Math.round(best / 60000) || 15; rows.forEach(function(r){ r.mins = mn; if (r.kw) { r.kwh = +(r.kwh * mn / 60).toFixed(4); delete r.kw; } }); }
     return rows;
   }
   function _gbdAnalyze(rows) {
@@ -14893,7 +14901,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       var o = days[key] || (days[key] = { ms: r.t, exp: [], ex: 0, eve: 0, night: [], mid: 0, tot: 0, nt: 0, pm: 0, mo: d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth()+1) });
       var kw = r.kwh * 60 / (r.mins || mins);
       if (r.dir === 'export') { hasExp = true; o.exp.push(kw); o.ex += r.kwh; if (h >= 10 && h < 15) o.mid += r.kwh; }
-      else { o.tot += r.kwh; if (h < 6) o.nt += r.kwh; if (h >= 13 && h < 20) o.pm += r.kwh; if (h >= 16 && h < 21) o.eve += r.kwh; if (h < 5) o.night.push(kw); }
+      else { o.tot += r.kwh; if (h >= 10 && h < 14) o.mi = (o.mi || 0) + r.kwh; if (h < 6) o.nt += r.kwh; if (h >= 13 && h < 20) o.pm += r.kwh; if (h >= 16 && h < 21) o.eve += r.kwh; if (h < 5) o.night.push(kw); }
     });
     var keys = Object.keys(days).sort(function(a,b){ return days[a].ms - days[b].ms; });
     out.days = keys.length; out.has_export = hasExp;
@@ -14907,7 +14915,27 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     out.month_pm = {}; Object.keys(mo).sort().forEach(function(m){ if (mo[m].length >= 10) out.month_pm[m] = +med(mo[m].map(function(d){ return d.pm; })).toFixed(1); });
     var medTot = med(keys.map(function(k){ return days[k].tot; }));
     out.spike_days = keys.filter(function(k){ return medTot > 2 && days[k].tot > medTot * 2.2; }).slice(-5).map(function(k){ return { d: new Date(days[k].ms).toISOString().slice(0,10), kwh: +days[k].tot.toFixed(1) }; });
-    if (!hasExp) { out.msg = 'No export readings in this file — it looks like usage only, so it can\'t say anything about the solar system.'; out.ok = true; return out; }
+    if (!hasExp) {
+      // Grid-draw-only file (e.g. NV Energy "Delivered" kW data): solar can still be inferred from how little the
+      // house draws at midday compared with the evening. Hint only — weather and daytime loads move it too.
+      var mi = keys.map(function(k){ return days[k].mi || 0; }), miRef = med(mi), midHr = miRef / 4, eveHr = out.evening_kwh_per_day / 5;
+      out.import_only = true; out.midday_import_kwh_per_day = +miRef.toFixed(1);
+      if (eveHr > 0.2 && midHr < eveHr * 0.35) {
+        out.solar_offsetting = true;
+        var hi2 = Math.max(miRef * 3, eveHr * 4 * 0.6), iruns = [], ir = null;
+        keys.forEach(function(k, i){
+          if (mi[i] > hi2) { if (!ir) ir = { from: days[k].ms, to: days[k].ms, n: 0 }; ir.to = days[k].ms; ir.n++; }
+          else { if (ir && ir.n >= 5) iruns.push(ir); ir = null; }
+        });
+        if (ir && ir.n >= 5) iruns.push(ir);
+        out.import_down_runs = iruns.slice(-3).map(function(r){ return { from: new Date(r.from).toISOString().slice(0,10), to: new Date(r.to).toISOString().slice(0,10), days: r.n }; });
+        out.msg = 'This file only has power drawn from the grid (no export readings). Midday draw is low (about ' + out.midday_import_kwh_per_day + ' kWh between 10am and 2pm vs ' + out.evening_kwh_per_day + ' kWh 4–9pm), so the solar looks like it is covering the house during the day.' + (out.import_down_runs.length ? ' Midday draw jumped for 5+ days in a row: ' + out.import_down_runs.map(function(r){ return r.from + ' to ' + r.to; }).join(', ') + '. That can be the solar down, or heavy daytime A/C in hot weather; check the inverter app\'s production for those dates.' : ' No long stretch where it stopped.');
+      } else {
+        out.msg = 'This file only has power drawn from the grid (no export readings), and midday draw is not much lower than the evening, so the solar may not be producing much. Check the inverter and a production screenshot.';
+        out.solar_weak = true;
+      }
+      out.ok = true; return out;
+    }
     var pk = keys.map(function(k){ return Math.max.apply(null, days[k].exp.length ? days[k].exp : [0]); });
     var top = pk.slice().sort(function(a,b){ return a-b; })[Math.floor(pk.length*0.9)] || 0;
     out.peak_export_kw = +top.toFixed(2);
