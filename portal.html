@@ -14842,13 +14842,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       return rows;
     }
     var lines = t.split(/\r?\n/), hi = -1, i;
+    // Some utilities export tab- or semicolon-separated files: normalise to commas when no commas are used.
+    var _probe = lines.slice(0, 40).join('\n');
+    if (_probe.indexOf(',') < 0) { var _dl = (_probe.match(/\t/g) || []).length >= (_probe.match(/;/g) || []).length ? '\t' : ';'; lines = lines.map(function(l){ return l.split(_dl).join(','); }); }
     // Browsers reject "11/18/2025 12:00AM" (no space before AM/PM) — SCE writes it that way.
     var _ts = function(x){ return Date.parse(String(x).replace(/(\d)\s*(AM|PM)\b/i, '$1 $2')); };
     var _sp0 = function(l){ return l.split(',').map(function(x){ return x.replace(/^"|"$/g,'').trim(); }); };
     // Header = a keyword line made of SHORT column names whose next non-blank line starts with a real date.
     // (SCE's file opens with a long prose paragraph that mentions "usage" and "date" — it must not win.)
     for (i = 0; i < Math.min(lines.length, 40); i++) {
-      if (!(/(start|date)/i.test(lines[i]) && /(usage|value|kwh|deliver|receiv|export|generat|consum)/i.test(lines[i]))) continue;
+      if (!(/(start|date|interval|read|ending|time)/i.test(lines[i]) && /(usage|value|kwh|deliver|receiv|export|generat|consum|energy|reading)/i.test(lines[i]))) continue;
       var _f = _sp0(lines[i]); if (_f.length < 2 || _f.some(function(x){ return x.length > 60; })) continue;
       var _n = i + 1; while (_n < lines.length && !lines[_n].trim()) _n++;
       // The first column is not always the date: SDG&E's file starts each row with a TYPE column ("Electric usage").
@@ -14858,10 +14861,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     var sp = function(l){ return l.split(',').map(function(x){ return x.replace(/^"|"$/g,'').trim(); }); };
     var hd = sp(lines[hi]).map(function(x){ return x.toLowerCase(); });
     var find = function(re){ for (var k = 0; k < hd.length; k++) if (re.test(hd[k])) return k; return -1; };
-    var cDate = find(/date|^start/), cTime = find(/start time|^time/), cType = find(/type|direction|flow/);
+    var cDate = find(/date|^start|interval|ending|read time/), cTime = find(/start time|^time/), cType = find(/type|direction|flow/);
     // SCE: "Date" is date-only; "Energy Consumption time Period Start" carries the full timestamp.
     var cPer = find(/period start/); if (cPer > -1) { cDate = cPer; cTime = -1; }
-    var vals = []; hd.forEach(function(h, k){ if (/(usage|value|kwh|deliver|receiv|export|generat|consum)/.test(h) && !/(cost|price|\$|temp|period|start|end|date|time)/.test(h)) vals.push(k); });
+    var vals = []; hd.forEach(function(h, k){ if (/(usage|value|kwh|deliver|receiv|export|generat|consum|energy|reading)/.test(h) && !/(cost|price|\$|temp|period|start|end|date|time|interval|meter|account|unit|quality|status)/.test(h)) vals.push(k); });
     for (i = hi + 1; i < lines.length; i++) {
       if (!lines[i]) continue;
       var c = sp(lines[i]); if (!c[cDate]) continue;
@@ -14879,7 +14882,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   }
   function _gbdAnalyze(rows) {
     var out = { ok: false, intervals: rows.length };
-    if (rows.length < 96) { out.msg = 'Too little data (need at least a day of readings).'; return out; }
+    if (!rows.length) { out.msg = 'Could not read this file: its columns were not recognized (we need a date/time column and a kWh column). Send the file, or a screenshot of its first lines, to Dennis so it can be added.'; out.unreadable = true; return out; }
+    var _mn0 = rows[0].mins || 15;
+    if (_mn0 >= 1380) { out.msg = 'This file has daily totals, not 15-minute readings (' + rows.length + ' days). When downloading, pick the 15-minute (or hourly) interval.'; return out; }
+    if (rows.length < Math.max(24, Math.round(1440 / _mn0))) { out.msg = 'Too little data: only ' + rows.length + ' readings found (need at least one full day).'; return out; }
     var mins = rows[0].mins || 15; out.interval_min = mins;
     var days = {}, hasExp = false;
     rows.forEach(function(r){
@@ -15080,7 +15086,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   function _evGbdHtml() {
     var g = _evLocal.answers.gbd, h = '<div style="margin:16px 0;padding:12px;border:1px dashed rgba(141,198,63,0.5);border-radius:10px;">' +
       '<div style="font-size:0.8rem;font-weight:800;margin-bottom:3px;">&#9889; Green Button data <span style="font-weight:600;color:#999;">(optional)</span></div>' +
-      '<div style="font-size:0.68rem;color:#999;line-height:1.5;margin-bottom:8px;">If the homeowner can download their 15-minute data (' + window._evUtilName() + ' account &rarr; Green Button / Download My Data &rarr; CSV), upload it here. It can hint at clipping or a down period. It is a hint only — the meter can\'t see equipment size or string faults.</div>';
+      '<div style="font-size:0.68rem;color:#999;line-height:1.5;margin-bottom:8px;">If the homeowner can download their 15-minute data (' + window._evUtilName() + ' account &rarr; ' + (window._evRegion() === 'NV' ? 'View Usage &rarr; Download Usage' : 'Green Button / Download My Data') + ' &rarr; CSV), upload it here. It can hint at clipping or a down period. It is a hint only — the meter can\'t see equipment size or string faults.</div>';
     if (g) {
       h += _evExportChartHtml(g, true);
       h += '<div style="font-size:0.74rem;line-height:1.55;color:#8DC63F;">' + _gbdSummaryLine(g).replace(/&/g,'&amp;').replace(/</g,'&lt;') + '</div>' +
