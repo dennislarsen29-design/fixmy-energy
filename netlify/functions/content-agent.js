@@ -1,5 +1,5 @@
 // Content engine — weekly drafting agent (2026-11-23, per Dennis).
-// Drafts ONE blog article + THREE short posts for the week into content_posts (status 'draft').
+// Drafts TWO blog articles (Wed + Fri) + THREE short posts for the week into content_posts (status 'draft').
 // Nothing is published here: Dennis approves each item in the portal (Agents -> Content), then
 // content-publish posts it at its scheduled time. Builds on the Google Business posts already written
 // (agent_reports agent='gbp') for voice and to avoid repeating topics.
@@ -16,23 +16,23 @@ const SYSTEM = [
   'Voice: a regular homeowner who has spent about a decade in solar talking to neighbors. Plain words, short sentences, specific and useful, never hype.',
   'HARD RULES (every piece): no prices, no dollar figures, no savings amounts, no incentive or rebate amounts, no percentages, no review counts, no "guarantee". Incentives "may" be available, eligibility is set by others. Never claim to be certified by, partnered with or authorized by a manufacturer (Tesla, SolarEdge, Enphase, etc.). Never invent statistics, customer stories, quotes or names. Do not name a specific customer. Only state facts that are generally true and widely documented; when unsure, leave it out.',
   'California facts you may use: grid-tied solar without a battery shuts off during an outage (anti-islanding, a safety rule); electricity costs most roughly 4-9 pm when solar output has dropped; a NEM true-up settles a year of credits at once; manufacturer warranties usually survive an installer closing, what is lost is the company that files the claim and does the labor; a system can underperform while looking normal from the ground.',
-  'BLOG: 900-1400 words, written to answer one real homeowner search question. Use h2 sections (4-6), short paragraphs, a list where it helps. Link to 2-4 of our existing pages using root-relative links from the list you are given (e.g. /blog/sunpower-out-of-business, /book). No external links. Do not include a title h1, CTA boxes or an FAQ section in body_html (the page adds those). 3-4 FAQ items that a homeowner would actually ask, answers 1-3 sentences. Pick a topic NOT already covered by an existing blog page.',
+  'BLOGS: write TWO articles (blog and blog2) on different search questions, each 900-1400 words, written to answer one real homeowner search question. Use h2 sections (4-6), short paragraphs, a list where it helps. Link to 2-4 of our existing pages using root-relative links from the list you are given (e.g. /blog/sunpower-out-of-business, /book). No external links. Do not include a title h1, CTA boxes or an FAQ section in body_html (the page adds those). 3-4 FAQ items that a homeowner would actually ask, answers 1-3 sentences. Pick a topic NOT already covered by an existing blog page.',
   'SHORT POSTS: three different topics, different from each other and from the recent Google Business posts. For each give: gbp (Google Business Profile, 600-1100 characters, no hashtags, ends with "Call (619) 777-6527 or book a free evaluation at fixmy.energy"); facebook (500-900 characters, friendly, 0-2 hashtags, ends with the same call to action); instagram (300-700 characters, hook in the first line, 4-7 relevant hashtags at the end, says "link in bio" instead of a URL); nextdoor (350-700 characters, neighbor-to-neighbor tone from Dennis, no hashtags, no hard sell, ends with the phone number). At most one emoji per post.',
   'One short post per week should be a practical tip (how to check your system, what an error light means), one should explain a service, and one can be timely or seasonal (outages, heat, true-up season, holidays) for the week given.'
 ].join('\n');
 
 const TOOL = {
   name: 'submit_content_batch',
-  description: 'Submit this week\'s blog article and three short posts.',
+  description: 'Submit this week\'s two blog articles (different topics) and three short posts.',
   input_schema: {
     type: 'object',
-    required: ['blog', 'shorts'],
+    required: ['blog', 'blog2', 'shorts'],
     properties: {
       blog: {
         type: 'object',
         required: ['title', 'slug', 'meta_description', 'eyebrow', 'lede', 'body_html', 'faq', 'related', 'image_hint'],
         properties: {
-          title: { type: 'string', description: '45-65 characters, the search question or answer' },
+          title: { type: 'string', description: '40-50 characters, the search question or answer (the site adds " | Solar Review")' },
           slug: { type: 'string', description: 'lowercase-words-with-dashes, 3-7 words, not an existing slug' },
           meta_description: { type: 'string', description: '120-158 characters' },
           eyebrow: { type: 'string', description: '2-4 word category, e.g. "Inverter Repair"' },
@@ -58,6 +58,7 @@ const TOOL = {
     }
   }
 };
+TOOL.input_schema.properties.blog2 = Object.assign({}, TOOL.input_schema.properties.blog, { description: 'A second article on a DIFFERENT topic and slug from blog' });
 
 function mondayOf(d) { const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); const wd = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() - (wd - 1)); return x; }
 function at(monday, plusDays, utcHour) { const x = new Date(monday); x.setUTCDate(x.getUTCDate() + plusDays); x.setUTCHours(utcHour, 0, 0, 0); return x.toISOString(); }
@@ -107,26 +108,30 @@ exports.handler = async function (event) {
     const resp = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 9000, system: SYSTEM, tools: [TOOL], tool_choice: { type: 'tool', name: 'submit_content_batch' }, messages: [{ role: 'user', content: user }] })
+      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 16000, system: SYSTEM, tools: [TOOL], tool_choice: { type: 'tool', name: 'submit_content_batch' }, messages: [{ role: 'user', content: user }] })
     });
     if (!resp.ok) throw new Error('Claude ' + resp.status + ' ' + (await resp.text()).slice(0, 200));
     const j = await resp.json();
     const out = ((j.content || []).find(b => b.type === 'tool_use') || {}).input;
     if (!out || !out.blog || !Array.isArray(out.shorts)) throw new Error('no content returned');
 
-    const b = out.blog;
-    let slug = C.slugify(b.slug || b.title);
-    if (blogPaths.indexOf('/blog/' + slug) > -1) slug = slug + '-' + week.slice(5).replace('-', '');
     const flags = [];
     const rows = [];
-    const blogText = [b.title, b.meta_description, b.lede, String(b.body_html).replace(/<[^>]+>/g, ' '), (b.faq || []).map(f => f.q + ' ' + f.a).join(' ')].join(' ');
-    C.textProblems(blogText).forEach(p => flags.push('Blog ' + p));
-    rows.push({
-      batch_week: week, kind: 'blog', topic: b.eyebrow, title: b.title, slug, meta_description: b.meta_description,
-      body: C.sanitizeArticle(b.body_html), faq: (b.faq || []).slice(0, 5),
-      channels: { eyebrow: b.eyebrow, lede: b.lede, related: (b.related || []).slice(0, 4) },
-      image_options: orderImages(imgs, b.image_hint), image_url: null, image_source: null,
-      scheduled_for: at(monday, 2, 16), status: 'draft'
+    const used = {};
+    const blogs = [out.blog, out.blog2].filter(x => x && x.title && x.body_html);
+    blogs.forEach((b, bi) => {
+      let slug = C.slugify(b.slug || b.title);
+      if (blogPaths.indexOf('/blog/' + slug) > -1 || used[slug]) slug = slug + '-' + week.slice(5).replace('-', '') + (bi ? '-b' : '');
+      used[slug] = 1;
+      const blogText = [b.title, b.meta_description, b.lede, String(b.body_html).replace(/<[^>]+>/g, ' '), (b.faq || []).map(f => f.q + ' ' + f.a).join(' ')].join(' ');
+      C.textProblems(blogText).forEach(p => flags.push('Blog ' + (bi + 1) + ' ' + p));
+      rows.push({
+        batch_week: week, kind: 'blog', topic: b.eyebrow, title: b.title, slug, meta_description: b.meta_description,
+        body: C.sanitizeArticle(b.body_html), faq: (b.faq || []).slice(0, 5),
+        channels: { eyebrow: b.eyebrow, lede: b.lede, related: (b.related || []).slice(0, 4) },
+        image_options: orderImages(imgs, b.image_hint), image_url: null, image_source: null,
+        scheduled_for: at(monday, bi ? 4 : 2, 16), status: 'draft'
+      });
     });
     out.shorts.slice(0, 3).forEach((s, i) => {
       const ch = { gbp: s.gbp, facebook: s.facebook, instagram: s.instagram, nextdoor: s.nextdoor };
@@ -141,7 +146,7 @@ exports.handler = async function (event) {
     await C.sbPost('/content_posts', rows, key);
     if (ideas.length) await C.stateSet('content_topic_ideas', { items: [] }, key);   // offered once; the SEO agent re-queues anything still worth writing
 
-    const summary = 'This week\'s content is ready to review in Agents -> Content.\n\nBlog: ' + b.title + ' (goes live Wednesday once approved)\n' +
+    const summary = 'This week\'s content is ready to review in Agents -> Content.\n\n' + blogs.map((b, bi) => 'Blog ' + (bi + 1) + ': ' + b.title + ' (goes live ' + (bi ? 'Friday' : 'Wednesday') + ' once approved)').join('\n') + '\n' +
       out.shorts.slice(0, 3).map((s, i) => 'Post ' + (i + 1) + ' (' + ['Tue', 'Thu', 'Sat'][i] + '): ' + s.topic).join('\n') +
       (flags.length ? '\n\nCheck before approving: ' + flags.join('; ') : '') + '\n\nNothing is posted until you tap Approve.';
     try { await C.sbPost('/agent_reports', { agent: 'content', priority: 'normal', title: 'Content ready to approve — week of ' + weekLabel, body: summary, action_url: 'https://fixmy.energy/portal' }, key); } catch (e) {}

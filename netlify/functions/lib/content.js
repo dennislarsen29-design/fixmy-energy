@@ -101,7 +101,7 @@ function buildBlogHtml(template, post) {
   const title = post.title, desc = post.meta_description;
   const faq = Array.isArray(post.faq) ? post.faq.filter(f => f && f.q && f.a) : [];
   let h = template;
-  h = h.replace(/<title>[\s\S]*?<\/title>/, '<title>' + esc(title) + ' — Solar Review</title>');
+  h = h.replace(/<title>[\s\S]*?<\/title>/, '<title>' + esc(String(title).length <= 50 ? title + ' | Solar Review' : title) + '</title>');   // stays <= 65 chars
   h = h.replace(/<meta name="description" content="[^"]*"\/?>/, '<meta name="description" content="' + esc(desc) + '"/>');
   h = h.replace(/<link rel="canonical" href="[^"]*"\/?>/, '<link rel="canonical" href="' + url + '"/>');
   h = h.replace(/<meta property="og:title" content="[^"]*"\/?>/, '<meta property="og:title" content="' + esc(title) + '"/>');

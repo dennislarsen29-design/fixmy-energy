@@ -26,7 +26,8 @@ Object.keys(map).forEach(id => {
   rep("<h1>Your installer closed.<br><em>We didn't.</em></h1>", '<h1>' + ins.headline.replace(/\\'/g, "'") + '</h1>');
   const extra = (extraData[id] || {}).imp;
   const qa = [
-    ['Is ' + ins.label + ' still in business?', facts[id] || (ins.label + ' is no longer operating.')],
+    ['Did ' + ins.label + ' go out of business?', facts[id] || (ins.label + ' is no longer operating.')],
+    ['Is ' + ins.label + ' still in business?', 'No. ' + ins.label + ' no longer services the systems it installed, but your system can still be serviced. Solar Review works on systems from any installer, including companies that have closed.'],
     ['Who services ' + ins.label + ' solar systems in California now?', 'Solar Review (fixmy.energy) provides independent diagnostics, repair, monitoring, and battery retrofits for ' + ins.label + ' systems across San Diego County and across California.'],
     ['Is my ' + ins.label + ' warranty still valid?', 'Workmanship warranties generally die with the installer, but equipment warranties from the panel, inverter, and battery manufacturers usually survive. An independent inspection tells you what is still covered.'],
     ['What should I do about my ' + ins.label + ' system?', extra || ('Start with a free evaluation. We compare what your system should produce with what it actually produces, read any inverter error codes, and tell you plainly what is wrong and what the manufacturer warranties still cover.')],
@@ -35,7 +36,7 @@ Object.keys(map).forEach(id => {
   ((guides[id] || {}).extraQa || []).forEach(x => qa.push(x));
   const faq = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: qa.map(x => ({ '@type': 'Question', name: x[0], acceptedAnswer: { '@type': 'Answer', text: x[1] } })) };
   const url = 'https://fixmy.energy/' + id;
-  const page = { '@context': 'https://schema.org', '@type': 'WebPage', name: ins.title, url: url, description: ins.desc, dateModified: '2026-11-13', inLanguage: 'en-US',
+  const page = { '@context': 'https://schema.org', '@type': 'WebPage', name: ins.title, url: url, description: ins.desc, dateModified: '2026-11-30', inLanguage: 'en-US',
     about: { '@type': 'Thing', name: ins.label + ' solar systems' }, publisher: { '@type': 'Organization', name: 'Solar Review', url: 'https://fixmy.energy', telephone: '+1-619-777-6527' } };
   const svc = { '@context': 'https://schema.org', '@type': 'Service', name: 'Independent service for ' + ins.label + ' solar systems', serviceType: 'Solar system diagnostics, repair and battery retrofit', url: url,
     provider: { '@type': 'Organization', name: 'Solar Review', url: 'https://fixmy.energy', telephone: '+1-619-777-6527' },

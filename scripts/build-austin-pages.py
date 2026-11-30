@@ -58,18 +58,25 @@ def city_html(c):
 
 def hub_html():
     lst = ''.join('<li><a href="/solar-repair-%s-tx">%s</a></li>' % (c[0], c[1]) for c in CITIES)
-    faqs = [('Do you serve Texas?', 'Yes, we are starting in the Austin, TX area. We start with photos and your bill, then a technician visit or a guided video evaluation.'), UT_FAQ('Austin, TX')[1]]
+    faqs = [('Do you do solar panel repair in Austin, TX?', 'Yes. We diagnose and repair existing solar systems across Austin and Central Texas: inverters, panels, optimizers, microinverters, wiring and monitoring. We start with photos and your bill, then a technician visit or a guided video evaluation.'),
+      ('My solar company went out of business. Can you still fix my system?', 'Yes. We work on systems from any installer, including companies that have closed, such as Sunnova and Freedom Forever. Equipment warranties from the panel, inverter and battery makers usually survive the installer.'),
+      ('Why did my solar stop producing in the summer?', 'Long Texas heat can push an inverter into shutdowns, hail can crack panels, and a monitoring app that stopped reporting can hide a fault for months. A quick check of the inverter screen and your bill usually shows which it is.'),
+      ('Can you add a Tesla Powerwall to my existing solar in Austin?', 'Yes. We add Powerwall batteries to existing systems. Whether it pays off depends on your utility and plan, so we check your bill first.'),
+      ('How much does a solar repair cost?', 'The first evaluation is free. We tell you what is wrong and what any repair would cost before any work starts.'),
+      UT_FAQ('Austin, TX')[1]]
     body = ('<article class="wrap">\n<div class="eyebrow">Texas</div>\n<h1>Solar Repair and Inverter Diagnostics in Austin, TX</h1>\n'
       '<p class="lede">Solar not producing, an inverter error, or an installer that closed? We diagnose existing solar systems and add batteries across Austin, TX. The first evaluation is free.</p>\n'
       '<p class="meta">Solar Review &middot; Updated November 2026</p>\n<h2>Cities we serve</h2>\n<ul id="tx-city-list">%s</ul>\n'
+      '<h2>What we fix in Austin</h2>\n<ul><li>Inverters showing an error or no lights, and inverter replacement</li><li>Panels or strings that stopped producing, including microinverter and optimizer faults</li><li>Monitoring apps that went offline or stopped reporting</li><li>Systems from installers that closed, such as <a href="/sunnova">Sunnova</a> and <a href="/freedom-forever">Freedom Forever</a></li><li>Tesla Powerwall batteries added to existing solar</li></ul>\n'
+      '<h2>Your utility matters</h2>\n<p>' + TXU + '</p>\n<h2>What is hard on solar here</h2>\n<p>' + DRY + '</p>\n'
       '<h2>How it works</h2>\n<p>Send photos of your inverter and a recent utility bill. We tell you what we see, then arrange a technician visit or a guided video evaluation if it makes sense. Nothing is sold before you know what is wrong.</p>\n'
       '<h2>Guides</h2>\n<p><a href="/solar-panels-not-producing">Solar panels not producing</a> &middot; <a href="/solar-inverter-replacement">Inverter replacement</a> &middot; <a href="/solar-monitoring-offline">Monitoring offline</a> &middot; <a href="/add-powerwall-to-existing-solar">Add a Powerwall</a> &middot; <a href="/solar-system-health-check">Free health check</a></p>\n%s\n'
       '<h2>Common questions</h2>\n%s\n</article>') % (lst, CTA, ''.join('<div class="faq-q">%s</div><p>%s</p>' % (esc(q), esc(a)) for q, a in faqs))
     svc = json.dumps({"@context":"https://schema.org","@type":"Service","name":"Solar repair and diagnostics in Austin, TX","provider":{"@type":"Organization","name":"Solar Review","url":SITE,"telephone":"+1-619-777-6527"},
       "areaServed":{"@type":"AdministrativeArea","name":"Travis County, Texas"},"url":SITE+"/austin-solar-repair"})
     faqld = json.dumps({"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":q,"acceptedAnswer":{"@type":"Answer","text":a}} for q,a in faqs]})
-    return 'austin-solar-repair', page('Solar Panel Repair in Austin & Central Texas | Solar Review',
-      'Solar not producing in Texas? Free evaluation, inverter and panel diagnostics and Powerwall battery retrofits across Austin, TX, even if your installer closed.', SITE+'/austin-solar-repair', [svc, faqld], body)
+    return 'austin-solar-repair', page('Solar Panel Repair Austin, TX: Inverters & Panels | Solar Review',
+      'Solar panel repair in Austin, TX: inverter errors, panels not producing, monitoring offline and Powerwall add-ons, even if your installer closed.', SITE+'/austin-solar-repair', [svc, faqld], body)
 
 pages = [hub_html()] + [city_html(c) for c in CITIES]
 sm = open('sitemap.xml').read(); nt = open('netlify.toml').read()
