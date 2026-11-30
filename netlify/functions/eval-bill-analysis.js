@@ -97,6 +97,9 @@ const TOOL = {
       generation_provider: { type: 'string', enum: ['sdcp', 'cea', 'utility', 'other_cca', 'unknown'], description: 'Who supplies the ELECTRICITY (generation), read from the bill text. sdcp = the bill says energy is provided by San Diego Community Power. cea = Clean Energy Alliance. utility = the utility itself (e.g. SDG&E bundled service, no community choice provider). other_cca = another community choice aggregator. unknown = not stated. Only report sdcp when SDCP is actually printed on the bill.' },
       nem_version: { type: 'string', enum: ['1', '2', '3', 'none', 'unknown'], description: 'Net Energy Metering version printed on the bill, usually in the Net Energy Metering Summary table ("Version NEM 1.0/2.0") or on a True-Up statement. 3 = NEM 3.0 / Net Billing Tariff. none = the bill shows no solar/NEM at all. unknown = not stated. Only what is printed; never infer from the year.' },
       nem_start_date: { type: 'string', description: 'ONLY an explicit interconnection / system-approval date if the bill prints one. The "Start Date" in the NEM Summary table is usually the start of the current annual true-up period (it moves every year): do NOT return that. Null if no interconnection date is printed.' },
+      billing_days: { type: 'number', description: 'Number of days in THIS document\'s current billing period, read from the printed service/billing period dates (e.g. 6/25/26 to 8/22/26 = 58). LADWP and some city utilities bill every TWO months (~56-64 days); SDG&E/SCE/PG&E bill monthly (~28-33 days). Null only if no period dates are printed.' },
+      period_kwh: { type: 'number', description: 'Total electric kWh used in THIS billing period, exactly as printed (the whole period, even if it is two months).' },
+      period_amount_paid: { type: 'number', description: 'Total ELECTRIC charges for THIS billing period in dollars, exactly as printed for the whole period (exclude water, sewer, trash, gas). For a two-month bill this is the two-month total.' },
       statement_period_end: { type: 'string', description: 'The END date of the billing period (or the statement/True-Up date) printed on THIS document, as YYYY-MM-DD. Used to tell which of several uploaded bills is the most recent. Null/omit only if no date is printed anywhere.' },
       confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
       notes: { type: 'string', description: 'Anything the rep should know before trusting these numbers: illegible sections, which figures are estimated vs. actual, an unusual rate schedule, multiple accounts/meters on one bill, etc. Empty string if nothing to flag.' },
@@ -121,6 +124,7 @@ const TOOL = {
           type: 'object',
           properties: {
             month: { type: 'string', description: 'e.g. "Jan 2026" — read from the chart\'s x-axis label or the table\'s row label.' },
+            months_covered: { type: 'number', description: 'How many calendar months this bar/row covers. 1 for a normal monthly bill. 2 when the utility bills every two months (LADWP) and each bar is a two-month billing period. Label the bar with its END month.' },
             total_kwh: { type: 'number' },
             on_peak_kwh: { type: 'number', description: 'Null/omit if the chart has no On-Peak/Off-Peak/Super-Off-Peak color breakdown for this month.' },
             off_peak_kwh: { type: 'number' },
@@ -153,6 +157,7 @@ SOURCE PRIORITY for kWh (2026-10-02, per Dennis — Mohan Krishnan): ALWAYS use 
 3a. CCA CUSTOMERS PAY TWO LINES FOR ELECTRICITY (2026-11-09, Connie Kohne): when generation comes from a community choice provider (San Diego Community Power or Clean Energy Alliance), the bill lists "Electric Delivery" (SDG&E, which already nets out a generation credit) AND a separate "CCA Electric Generation" line. The electric total for the period is BOTH lines added together (e.g. 116.22 + 40.20 = 156.42), never just the delivery detail total (115.28). Use that sum for monthly_amount_paid and for the blended average rate (divide by the period's kWh); exclude gas. annual_amount_paid must be a full year of electric dollars (annual_kwh x that blended rate, or monthly x 12), NEVER the single-month amount.
 3. The "Summary of Current Charges" line (e.g. "Electric … 288 kWh") is also exact.
 4. ONLY months with no printed number anywhere get eyeballed from the bar chart (estimated:true). Never overwrite an exact printed figure with a chart estimate, and anchor chart estimates to the exact months you do have (the chart's printed-month bar must match its printed number — use that to calibrate the rest).
+LADWP / TWO-MONTH BILLS (2026-11-30, Kerry Hite): LADWP bills every two months. Read billing_days, period_kwh and period_amount_paid exactly as printed for the whole period. Do NOT present a two-month total as one month: monthly_amount_paid must be the period total divided by the number of months it covers (period_amount_paid x 30.4 / billing_days). In a usage history, each LADWP bar is usually one two-month period: report it with months_covered 2 and its full kWh, labeled with its end month. annual_kwh is the yearly figure (e.g. period_kwh x 365 / billing_days when only one period is known), never a two-month total x 12.
 NEM CAUTION: for solar/NEM customers these printed kWh are NET (usage minus solar export) and can be negative (e.g. -197 kWh in a month = net exporter). Report them exactly as printed, but a net figure is NOT gross household consumption — say so in notes, do not present a sum of net months as annual consumption, and never let a net/negative total silently become annual_kwh. Dollar amounts: use the printed "Total Charges this Month" / current charges for monthly_amount_paid, not the credit balance or total account balance.
 
 Reading a monthly usage-history bar chart: many bills print a labeled y-axis (gridlines such as 0, 148, 296, 444, 592, 740 kWh) but do NOT print a number on each individual bar. This is still real, readable data — a bar whose top sits roughly a third of the way between the 444 and 592 gridlines is about 444 + (592-444)/3 ≈ 493 kWh. Read every visible bar this way, splitting it into On-Peak/Off-Peak/Super-Off-Peak by the color legend when the chart has one. This is expected, ordinary work — the same thing a rep would do by eye standing at the customer's kitchen table — not a reason to skip the chart or leave monthly_breakdown empty. Only skip a specific month if its bar is genuinely too small or obscured to place against the gridlines; only skip the whole chart if no bars are visible at all. When an exact numeric usage table is ALSO printed (common on True-Up statements), prefer its exact numbers over eyeballing the chart for those months.
@@ -260,13 +265,53 @@ exports.handler = async function (event) {
             on_peak_kwh: typeof m.on_peak_kwh === 'number' ? m.on_peak_kwh : null,
             off_peak_kwh: typeof m.off_peak_kwh === 'number' ? m.off_peak_kwh : null,
             super_off_peak_kwh: typeof m.super_off_peak_kwh === 'number' ? m.super_off_peak_kwh : null,
-            estimated: m.estimated !== false
+            estimated: m.estimated !== false,
+            months_covered: typeof m.months_covered === 'number' ? m.months_covered : null
           };
         }).filter(function (m) { return m.month && typeof m.total_kwh === 'number'; })
       : [];
     // NEM Summary table rows (dedicated field) -> month entries. An exact printed row never gets replaced by a chart estimate,
     // and a month already read exactly from the usage table keeps its own value.
     const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    // Two-month billing (LADWP): normalize to a per-month figure and split 2-month history bars into months.
+    // The model is told to do this, but this enforces it so a two-month total can never pass as one month.
+    const bDays = typeof out.billing_days === 'number' && out.billing_days > 0 ? out.billing_days : null;
+    const pAmt = typeof out.period_amount_paid === 'number' && out.period_amount_paid > 0 ? out.period_amount_paid : null;
+    const pKwh = typeof out.period_kwh === 'number' && out.period_kwh > 0 ? out.period_kwh : null;
+    const isBimonthly = (bDays && bDays >= 45) || (!bDays && out.utility_detected === 'ladwp');
+    const periodDays = bDays || (isBimonthly ? 60 : null);
+    let bimoNote = '';
+    if (isBimonthly && out.source !== 'true_up') {
+      if (pAmt) {
+        const perMo = Math.round(pAmt * 30.4 / periodDays * 100) / 100;
+        if (typeof out.monthly_amount_paid !== 'number' || Math.abs(out.monthly_amount_paid - perMo) > perMo * 0.25) out.monthly_amount_paid = perMo;
+        bimoNote += ' Two-month bill (' + periodDays + ' days, $' + pAmt.toFixed(2) + '): monthly figure is that total spread over ' + (periodDays / 30.4).toFixed(1) + ' months.';
+      } else if (typeof out.monthly_amount_paid === 'number' && out.monthly_amount_paid > 0 && !bDays) {
+        bimoNote += ' LADWP bills every two months; the period dates were not read, so check the monthly figure is not a two-month total.';
+      }
+      if (pKwh && (typeof out.annual_kwh !== 'number' || out.annual_kwh < pKwh * 3)) out.annual_kwh = Math.round(pKwh * 365 / periodDays);
+      if (pAmt && pKwh && !(typeof out.avg_rate_per_kwh === 'number' && out.avg_rate_per_kwh > 0)) out.avg_rate_per_kwh = Math.round(pAmt / pKwh * 10000) / 10000;
+    }
+    {
+      const split = [];
+      let splitN = 0;
+      monthlyBreakdown.forEach(function (m) {
+        const cov = typeof m.months_covered === 'number' ? Math.round(m.months_covered) : 1;
+        const mm = /^([A-Za-z]{3})\w*\s+(\d{4})$/.exec(String(m.month || ''));
+        if (cov === 2 && mm && typeof m.total_kwh === 'number') {
+          const mi = MON.map(function (x) { return x.toLowerCase(); }).indexOf(mm[1].toLowerCase());
+          if (mi >= 0) {
+            const yr = parseInt(mm[2], 10), pi = (mi + 11) % 12, py = mi === 0 ? yr - 1 : yr;
+            const half = Math.round(m.total_kwh / 2);
+            split.push({ month: MON[pi] + ' ' + py, total_kwh: half, on_peak_kwh: null, off_peak_kwh: null, super_off_peak_kwh: null, estimated: true, split_from_two_month: true });
+            split.push({ month: MON[mi] + ' ' + yr, total_kwh: m.total_kwh - half, on_peak_kwh: null, off_peak_kwh: null, super_off_peak_kwh: null, estimated: true, split_from_two_month: true });
+            splitN++; return;
+          }
+        }
+        delete m.months_covered; split.push(m);
+      });
+      if (splitN) { monthlyBreakdown.length = 0; split.forEach(function (x) { monthlyBreakdown.push(x); }); bimoNote += ' ' + splitN + ' two-month usage bar(s) were split evenly into single months.'; }
+    }
     let nemRows = 0;
     if (Array.isArray(out.nem_summary_rows)) {
       out.nem_summary_rows.slice(0, 36).forEach(function (r) {
@@ -295,12 +340,12 @@ exports.handler = async function (event) {
         if (annualOut == null || Math.abs(annualOut - sum12) > Math.max(150, sum12 * 0.2)) { annualOut = sum12; annualNote = ' Annual total = sum of the latest 12 months read (' + sum12.toLocaleString() + ' kWh).'; }
       } else if (vals.length >= 4) {
         const est = Math.round(vals.reduce(function (t, x) { return t + x; }, 0) / vals.length * 12);
-        if (annualOut == null || annualOut < est * 0.6) { annualOut = est; annualNote = ' Annual is extrapolated from ' + vals.length + ' months read.'; }
+        if (annualOut == null || annualOut < est * 0.6 || (isBimonthly && Math.abs(annualOut - est) > est * 0.15)) { annualOut = est; annualNote = ' Annual is extrapolated from ' + vals.length + ' months read.'; }
       }
     }
     // A single month's dollars must never stand as the annual amount (it made the monthly average read $9.61).
     if (out.source !== 'true_up' && typeof out.monthly_amount_paid === 'number' && out.monthly_amount_paid > 0 && annualOut) {
-      if (annualAmt == null || annualAmt < out.monthly_amount_paid * 3) {
+      if (annualAmt == null || annualAmt < out.monthly_amount_paid * 3 || isBimonthly) {
         const rate = typeof out.avg_rate_per_kwh === 'number' && out.avg_rate_per_kwh > 0 ? out.avg_rate_per_kwh : null;
         annualAmt = Math.round(rate ? annualOut * rate : out.monthly_amount_paid * 12);
         annualNote += ' Annual dollars estimated from the annual kWh at the blended rate.';
@@ -326,7 +371,11 @@ exports.handler = async function (event) {
       nem_start_date: (typeof out.nem_start_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(out.nem_start_date)) ? out.nem_start_date : null,
       statement_period_end: (typeof out.statement_period_end === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(out.statement_period_end)) ? out.statement_period_end : null,
       confidence: ['high', 'medium', 'low'].indexOf(out.confidence) >= 0 ? out.confidence : 'low',
-      notes: ((typeof out.notes === 'string' ? out.notes.slice(0, 700) : '') + annualNote).trim(),
+      notes: ((typeof out.notes === 'string' ? out.notes.slice(0, 700) : '') + annualNote + bimoNote).trim(),
+      billing_days: bDays,
+      period_kwh: pKwh,
+      period_amount_paid: pAmt,
+      bimonthly: !!isBimonthly,
       reading_method: ['table_exact', 'chart_estimated', 'single_month_only', 'none'].indexOf(out.reading_method) >= 0 ? out.reading_method : (monthlyBreakdown.length ? 'chart_estimated' : 'none'),
       monthly_breakdown: monthlyBreakdown
     });
