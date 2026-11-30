@@ -601,12 +601,20 @@ button.component-chip.open{border-color:var(--dark);}
   // system size is known. The battery does NOT produce anything; it only shifts energy, so its
   // shifted kWh are capped against the grid use LEFT after this (below).
   var SOLAR_KWH_PER_KW_YR = 1600; // San Diego; Salt Lake addresses use 1,500 (estimate), see yieldKwhPerKw()
-  function yieldKwhPerKw(){ var a = String((CUST && CUST.address) || ''); return (/\bUtah\b/i.test(a) || /,\s*UT\b/i.test(a) || /\bUT\s+84\d{3}\b/i.test(a)) ? 1500 : 1600; }
+  // UTILITY comes from the bill read (lead_evaluations.bill_analysis.utility_detected), set at load. LADWP/SCE homes are in the
+  // LA basin: 1,650 kWh/kW/yr is an ESTIMATE (2026-11-30, per Dennis), not a measured figure.
+  var UTILITY = '';
+  function isLadwp(){ return UTILITY === 'ladwp'; }
+  function yieldKwhPerKw(){ var a = String((CUST && CUST.address) || ''); if (/\bUtah\b/i.test(a) || /,\s*UT\b/i.test(a) || /\bUT\s+84\d{3}\b/i.test(a)) return 1500; return (UTILITY === 'ladwp' || UTILITY === 'sce') ? 1650 : 1600; }
+  // A Powerwall 3 has a built-in solar inverter, so the old strings can land on it: an option with a PW3 restores a dead
+  // inverter's production just like an inverter swap does (2026-11-30, per Dennis — Kerry Hite, SMA restrung onto PW3).
+  function restoresInverter(opt){ return /inverter|powerwall\s*3|pw3/.test(componentText(opt)); }
   function solarRecoveredKwh(opt){
     var use = PROP && PROP.usage_kwh > 0 ? PROP.usage_kwh : 0;
     var kw = PROP && parseFloat(PROP.system_kw) > 0 ? parseFloat(PROP.system_kw) : 0;
-    if (!(PROP && PROP.inverter_down) || !(kw > 0) || !(use > 0) || !/inverter/.test(componentText(opt))) return 0;
-    return Math.round(kw * yieldKwhPerKw() * (opt.non_export ? 0.75 : 1));   // total savings are capped at bill - minimum below, not here
+    var known = PROP && parseFloat(PROP.prod_kwh_yr) > 0 ? parseFloat(PROP.prod_kwh_yr) : 0;   // real yearly production from when it ran
+    if (!(PROP && PROP.inverter_down) || !(kw > 0 || known > 0) || !(use > 0) || !restoresInverter(opt)) return 0;
+    return Math.round((known > 0 ? known : kw * yieldKwhPerKw()) * (opt.non_export ? 0.75 : 1));   // total savings are capped at bill - minimum below, not here
   }
   // Time-of-use battery savings are a California (SDG&E) thing. Utah, Colorado, Wyoming, Texas etc. don't bill on TOU, so a battery
   // there is backup only -- no load-shifting dollars anywhere on the page or in its totals (2026-11-17, per Dennis).
@@ -1013,6 +1021,7 @@ button.component-chip.open{border-color:var(--dark);}
   // NEM 3.0 / Net Billing: base charge plus small non-bypassable charges puts a realistic bill near $25 (Dennis, 2026-11-13).
   // An option that adds ~1 kW+ of panels (3+) moves the customer to Net Billing, so it uses the NEM 3 floor too.
   function addsNem3Panels(opt){
+    if (isLadwp()) return false;   // CPUC's Net Billing switch doesn't apply to LADWP
     var l = ((opt && opt.line_items) || []).filter(function(li){ return li && li.id === 'panel_addon_420w'; })[0];
     var m = l && /[\u00d7x]\s*(\d+)/i.exec(l.name || '');
     return !!(m && parseInt(m[1], 10) >= 3);
@@ -1117,7 +1126,8 @@ button.component-chip.open{border-color:var(--dark);}
   // be calculated, not just narrated. Every input is explicit and editable on the page (system kW,
   // inverter down?, current working battery kWh) and saved on the proposal; nothing is invented —
   // a missing input hides that line rather than guessing.
-  function nemVersion(){ var v = parseInt(PROP && PROP.nem_version, 10); return (v === 1 || v === 2 || v === 3) ? v : 2; }
+  // LADWP is a city utility with retail net metering (not CPUC NEM tiers): it behaves like NEM 1.0/2.0 for the bill math.
+  function nemVersion(){ if (isLadwp()) return 2; var v = parseInt(PROP && PROP.nem_version, 10); return (v === 1 || v === 2 || v === 3) ? v : 2; }
 
   function postfixBillFor(){ var v = parseFloat(PROP && PROP.postfix_monthly_bill); return v > 0 ? v : 15; }
   function effectiveRate(){
@@ -1163,10 +1173,14 @@ button.component-chip.open{border-color:var(--dark);}
       // The saved post-fix bill ($9-21 from her true-up history) is the bill with the FULL system running,
       // battery shifting included. Without a battery (Option 2) she still buys the evening-peak energy a
       // Powerwall would have shifted, so that option's remaining bill = anchor + the shift value.
-      var anchor = Math.max(minCharge(opt), postfixBillFor());
       var useYr = PROP && PROP.usage_kwh > 0 ? PROP.usage_kwh : 0;
+      // Net metering only nets what the array makes: if restored solar is less than the home uses (Kerry Hite: ~13,700 of
+      // 17,000 kWh), the energy still bought from the grid is a floor under the remaining bill (2026-11-30).
+      var leftoverMo = (useYr > sk && out.rate > 0) ? Math.round((useYr - sk) * out.rate / 12) : 0;
+      var anchor = Math.max(minCharge(opt), postfixBillFor(), leftoverMo);
       var shiftKwh = out.touKwh;
-      if (!(shiftKwh > 0) && useYr > 0 && !isNonCA()) shiftKwh = Math.round(Math.min(1 * 13.5 * 1.5 * 365, 0.6 * Math.max(0, useYr - sk)));
+      if (isLadwp()) shiftKwh = 0;   // LADWP: retail net metering, battery bill savings are small (~$100-150/yr); counted as backup value
+      else if (!(shiftKwh > 0) && useYr > 0 && !isNonCA()) shiftKwh = Math.round(Math.min(1 * 13.5 * 1.5 * 365, 0.6 * Math.max(0, useYr - sk)));
       var shiftMo = Math.round((shiftKwh || 0) * BATTERY_TOU_RATE_DEFAULT / 12);
       var noBattRemaining = Math.min(Math.max(billMo - 1, anchor), anchor + shiftMo);
       out.solarMonthly = Math.max(0, Math.round(billMo - noBattRemaining));
@@ -1188,7 +1202,7 @@ button.component-chip.open{border-color:var(--dark);}
     var rows = '';
     if (im.solarMonthly > 0) {
       rows += '<div class="im-row"><div class="im-h"><span>Solar production restored&nbsp;<span class="g-tag">Estimate</span></span><span class="im-amt">'+moneyRound(im.solarMonthly)+'/mo</span></div>'+
-        '<div class="im-d">Your '+im.kw+' kW system isn&rsquo;t producing while the inverter is down. Replacing it brings back roughly '+im.solarKwh.toLocaleString()+' kWh a year ('+Math.round(im.solarKwh/12).toLocaleString()+' kWh/mo) that you&rsquo;re now buying from the grid at about '+('$'+im.rate.toFixed(2))+'/kWh.</div></div>';
+        '<div class="im-d">Your '+(im.kw ? im.kw+' kW ' : '')+'system isn&rsquo;t producing while the inverter is down. '+(/inverter/.test(componentText(opt)) ? 'Replacing it' : 'Connecting your panels to the Powerwall 3&rsquo;s built-in solar inverter')+' brings back roughly '+im.solarKwh.toLocaleString()+' kWh a year ('+Math.round(im.solarKwh/12).toLocaleString()+' kWh/mo) that you&rsquo;re now buying from the grid at about '+('$'+im.rate.toFixed(2))+'/kWh.</div></div>';
     }
     if (im.touMonthly > 0) {
       rows += '<div class="im-row"><div class="im-h"><span>Battery upgrade &mdash; load shifting&nbsp;<span class="g-tag">Estimate</span></span><span class="im-amt">'+moneyRound(im.touMonthly)+'/mo</span></div>'+
@@ -1837,6 +1851,7 @@ button.component-chip.open{border-color:var(--dark);}
       try {
         var ev = await client.from('lead_evaluations').select('bill_analysis').eq('customer_id', custId).limit(1);
         var ba = ev && ev.data && ev.data[0] && ev.data[0].bill_analysis;
+        try { UTILITY = String((ba && ba.utility_detected) || '').toLowerCase(); } catch (e3) { UTILITY = ''; }
         var prof = null; try { prof = ba && _billUsageFromMonths((ba.monthly_history || []).concat(ba.monthly_breakdown || [])); } catch (e2) { prof = null; }
         var kwh = (ba && (ba.annual_auto || (ba.edited && ba.edited.annual_kwh)) && parseFloat(ba.annual_kwh) > 0) ? parseFloat(ba.annual_kwh)
                 : (prof ? prof.kwh : (ba && parseFloat(ba.annual_kwh) > 0 ? parseFloat(ba.annual_kwh) : 0));
