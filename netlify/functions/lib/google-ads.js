@@ -110,4 +110,70 @@ async function run() {
   try { await writeState('google_ads_cost', res); } catch (e) { console.warn('google-ads: state write failed', e.message); }
   return res;
 }
-module.exports = { run };
+
+// ── Job relay (2026-12-01) ─────────────────────────────────────────────
+// app_config 'google_ads_jobs' = { jobs: [ { id, type:'query'|'mutate', customer_id,
+//   query | operations, validate_only, approved, status } ] }   (service-role only)
+// Queries run whenever pending. Mutates run ONLY when approved === true (set after
+// Dennis says yes in chat); validate_only mutates may run without approval since
+// Google checks them without changing anything. Results land in each job.
+async function readKey(key) {
+  const r = await fetch(SUPA_URL + '/rest/v1/app_config?key=eq.' + key + '&select=value', { headers: sh() });
+  if (!r.ok) throw new Error('app_config read HTTP ' + r.status);
+  const rows = await r.json();
+  return (rows[0] && rows[0].value) || null;
+}
+async function writeKey(key, value) {
+  const r = await fetch(SUPA_URL + '/rest/v1/app_config?on_conflict=key', {
+    method: 'POST',
+    headers: Object.assign(sh(), { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+    body: JSON.stringify([{ key, value, updated_at: new Date().toISOString() }])
+  });
+  if (!r.ok) throw new Error('app_config write HTTP ' + r.status);
+}
+async function pickVersion(token) {
+  for (const v of VERSIONS) {
+    try { await search(v, token, MCC, 'SELECT customer.id FROM customer LIMIT 1'); return v; }
+    catch (e) { if (e.status === 404 || /UNSUPPORTED_VERSION/.test(e.body || '')) continue; throw e; }
+  }
+  throw new Error('no API version answered');
+}
+async function mutate(ver, token, customerId, operations, validateOnly, partialFailure) {
+  const r = await fetch('https://googleads.googleapis.com/' + ver + '/customers/' + customerId + '/googleAds:mutate', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'developer-token': DEV_TOKEN, 'login-customer-id': MCC, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mutateOperations: operations, validateOnly: !!validateOnly, partialFailure: !!partialFailure })
+  });
+  const txt = await r.text();
+  let j; try { j = JSON.parse(txt || '{}'); } catch (e) { j = { raw: txt.slice(0, 2000) }; }
+  return { ok: r.ok, status: r.status, body: j };
+}
+async function runJobs() {
+  const doc = await readKey('google_ads_jobs');
+  const jobs = (doc && doc.jobs) || [];
+  const todo = jobs.filter(j => !j.status || j.status === 'pending');
+  if (!todo.length) return { ran: 0 };
+  const cfg = await readCfg();
+  const token = await accessToken(cfg);
+  const ver = await pickVersion(token);
+  let ran = 0;
+  for (const j of todo) {
+    j.ran_at = new Date().toISOString(); j.version = ver;
+    try {
+      if (j.type === 'query') {
+        const rows = await search(ver, token, String(j.customer_id || MCC), j.query);
+        j.result = rows.slice(0, j.max_rows || 500); j.row_count = rows.length; j.status = 'done';
+      } else if (j.type === 'mutate') {
+        if (!j.validate_only && j.approved !== true) { j.status = 'waiting_approval'; continue; }
+        const m = await mutate(ver, token, String(j.customer_id), j.operations || [], j.validate_only, j.partial_failure);
+        j.result = m.body; j.http = m.status; j.status = m.ok ? 'done' : 'failed';
+      } else { j.status = 'failed'; j.error = 'unknown type'; }
+    } catch (e) {
+      j.status = 'failed'; j.error = String(e.message || e).slice(0, 4000);
+    }
+    ran++;
+  }
+  await writeKey('google_ads_jobs', { jobs });
+  return { ran };
+}
+module.exports = { run, runJobs };
