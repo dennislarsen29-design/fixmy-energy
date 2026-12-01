@@ -162,7 +162,7 @@ async function mutate(ver, token, customerId, operations, validateOnly, partialF
 async function runJobs() {
   const doc = await readKey('google_ads_jobs');
   const jobs = (doc && doc.jobs) || [];
-  const todo = jobs.filter(j => !j.status || j.status === 'pending');
+  const todo = jobs.filter(j => j && typeof j === 'object' && (!j.status || j.status === 'pending'));
   if (!todo.length) return { ran: 0 };
   let token, ver;
   try {
