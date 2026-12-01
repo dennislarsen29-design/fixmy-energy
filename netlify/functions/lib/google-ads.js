@@ -1,0 +1,113 @@
+// lib/google-ads.js — read-only Google Ads API reporting (2026-12-01).
+// Uses the OAuth login saved by google-ads-oauth.js (app_config 'google_ads_oauth')
+// and the developer token (Netlify GOOGLE_ADS_DEV_TOKEN). Explorer access is enough:
+// one run = 2 search calls. Writes pipeline_state 'google_ads_cost' for S.U.N.
+const SUPA_URL = process.env.SUPABASE_URL || 'https://kbtobyoumvbcxfbugsid.supabase.co';
+const SUPA_KEY = process.env.SUPA_SERVICE_KEY;
+const DEV_TOKEN = process.env.GOOGLE_ADS_DEV_TOKEN || '';
+const MCC = '7738871868';
+const SINCE = '2026-04-01';
+const VERSIONS = ['v25', 'v24', 'v23'];
+
+const sh = () => ({ apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY, 'Content-Type': 'application/json' });
+const day = d => d.toISOString().slice(0, 10);
+
+async function readCfg() {
+  const r = await fetch(SUPA_URL + '/rest/v1/app_config?key=eq.google_ads_oauth&select=value', { headers: sh() });
+  if (!r.ok) throw new Error('app_config read HTTP ' + r.status);
+  const rows = await r.json();
+  return (rows[0] && rows[0].value) || null;
+}
+async function writeState(key, value) {
+  await fetch(SUPA_URL + '/rest/v1/pipeline_state?on_conflict=key', {
+    method: 'POST',
+    headers: Object.assign(sh(), { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+    body: JSON.stringify({ key, value: JSON.stringify(value), updated_at: new Date().toISOString() })
+  });
+}
+async function accessToken(cfg) {
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: cfg.client_id, client_secret: cfg.client_secret, refresh_token: cfg.refresh_token, grant_type: 'refresh_token' }).toString()
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw Object.assign(new Error('login refused: ' + (j.error_description || j.error || r.status)), { reason: 'auth' });
+  return j.access_token;
+}
+// GAQL search, all pages. Returns rows array.
+async function search(ver, token, customerId, query) {
+  const out = [];
+  let pageToken;
+  for (let i = 0; i < 20; i++) {
+    const r = await fetch('https://googleads.googleapis.com/' + ver + '/customers/' + customerId + '/googleAds:search', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'developer-token': DEV_TOKEN, 'login-customer-id': MCC, 'Content-Type': 'application/json' },
+      body: JSON.stringify(pageToken ? { query, pageToken } : { query })
+    });
+    const txt = await r.text();
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status + ': ' + txt.slice(0, 300)), { status: r.status, body: txt });
+    const j = JSON.parse(txt || '{}');
+    (j.results || []).forEach(x => out.push(x));
+    if (!j.nextPageToken) break;
+    pageToken = j.nextPageToken;
+  }
+  return out;
+}
+
+async function run() {
+  const at = new Date().toISOString();
+  const res = { at, ok: false, source: 'ads_api', rows: [], accounts: [], reason: null, detail: null };
+  try {
+    if (!SUPA_KEY) throw Object.assign(new Error('SUPA_SERVICE_KEY missing'), { reason: 'config' });
+    if (!DEV_TOKEN) throw Object.assign(new Error('GOOGLE_ADS_DEV_TOKEN missing'), { reason: 'config' });
+    const cfg = await readCfg();
+    if (!cfg || !cfg.refresh_token) throw Object.assign(new Error('Google Ads not connected'), { reason: 'not_connected' });
+    const token = await accessToken(cfg);
+
+    // Pick an API version that answers.
+    let ver = null, clients = null, lastErr = null;
+    for (const v of VERSIONS) {
+      try {
+        clients = await search(v, token, MCC,
+          "SELECT customer_client.id, customer_client.descriptive_name, customer_client.manager, customer_client.status FROM customer_client WHERE customer_client.level <= 1");
+        ver = v; break;
+      } catch (e) {
+        lastErr = e;
+        if (e.status === 404 || /UNSUPPORTED_VERSION/.test(e.body || '')) continue;
+        throw e;
+      }
+    }
+    if (!ver) throw lastErr || new Error('no API version answered');
+    res.version = ver;
+    const accts = clients.map(c => c.customerClient).filter(c => c && !c.manager && c.status !== 'CANCELED' && c.status !== 'CLOSED');
+    res.accounts = accts.map(c => ({ id: String(c.id), name: c.descriptiveName || '' }));
+    if (!accts.length) throw Object.assign(new Error('no ad account under the manager account'), { reason: 'no_account' });
+
+    const today = day(new Date()), d30 = day(new Date(Date.now() - 30 * 86400000));
+    const by = {};
+    for (const a of accts) {
+      const q = (from) => "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE segments.date BETWEEN '" + from + "' AND '" + today + "'";
+      const all = await search(ver, token, String(a.id), q(SINCE));
+      const last = await search(ver, token, String(a.id), q(d30));
+      const add = (rows, f) => rows.forEach(x => {
+        const id = String(x.campaign.id);
+        const o = by[id] = by[id] || { id, name: x.campaign.name, status: x.campaign.status, type: x.campaign.advertisingChannelType, account: String(a.id), cost: 0, clicks: 0, impr: 0, conv: 0, cost30: 0, clicks30: 0, conv30: 0 };
+        const m = x.metrics || {};
+        const cost = (Number(m.costMicros) || 0) / 1e6, clicks = Number(m.clicks) || 0, conv = Number(m.conversions) || 0;
+        if (f === 'all') { o.cost += cost; o.clicks += clicks; o.impr += Number(m.impressions) || 0; o.conv += conv; }
+        else { o.cost30 += cost; o.clicks30 += clicks; o.conv30 += conv; }
+      });
+      add(all, 'all'); add(last, 'd30');
+    }
+    res.rows = Object.values(by).filter(o => o.cost > 0 || o.clicks > 0 || o.status === 'ENABLED').sort((a, b) => b.cost - a.cost);
+    res.ok = true;
+    if (!res.rows.length) res.reason = 'no_rows';
+  } catch (e) {
+    res.reason = e.reason || (e.status ? 'http_' + e.status : 'error');
+    res.detail = String(e.message || e).slice(0, 400);
+  }
+  try { await writeState('google_ads_cost', res); } catch (e) { console.warn('google-ads: state write failed', e.message); }
+  return res;
+}
+module.exports = { run };

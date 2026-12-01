@@ -393,7 +393,7 @@ exports.handler = async function() {
         await fetch(SUPA_REST + '/pipeline_state', {
           method: 'POST',
           headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify({ key: 'google_ads_cost', value: JSON.stringify(gac), updated_at: at })
+          body: JSON.stringify({ key: 'google_ads_cost_ga4', value: JSON.stringify(gac), updated_at: at })
         });
       } catch (e) { console.warn('seo-insights: google_ads_cost write failed —', e.message); }
     }
