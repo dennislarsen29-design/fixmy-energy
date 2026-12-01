@@ -153,9 +153,17 @@ async function runJobs() {
   const jobs = (doc && doc.jobs) || [];
   const todo = jobs.filter(j => !j.status || j.status === 'pending');
   if (!todo.length) return { ran: 0 };
-  const cfg = await readCfg();
-  const token = await accessToken(cfg);
-  const ver = await pickVersion(token);
+  let token, ver;
+  try {
+    const cfg = await readCfg();
+    token = await accessToken(cfg);
+    ver = await pickVersion(token);
+  } catch (e) {
+    // Record why nothing ran, so a stuck queue is visible (not silent).
+    doc.last_error = { at: new Date().toISOString(), error: String(e.message || e).slice(0, 2000) };
+    await writeKey('google_ads_jobs', Object.assign({}, doc, { jobs }));
+    throw e;
+  }
   let ran = 0;
   for (const j of todo) {
     j.ran_at = new Date().toISOString(); j.version = ver;
@@ -173,7 +181,7 @@ async function runJobs() {
     }
     ran++;
   }
-  await writeKey('google_ads_jobs', { jobs });
+  await writeKey('google_ads_jobs', { jobs, last_run: new Date().toISOString() });
   return { ran };
 }
 module.exports = { run, runJobs };
