@@ -23,7 +23,7 @@ const DEV_TOKEN = process.env.GOOGLE_ADS_DEV_TOKEN || '';
 const REDIRECT = 'https://fixmy.energy/.netlify/functions/google-ads-oauth';
 const ALLOWED_EMAIL = 'info@fixmy.energy';
 const CFG_KEY = 'google_ads_oauth';
-const API_VERSIONS = ['v22', 'v21', 'v20'];
+const API_VERSIONS = ['v25', 'v24', 'v23', 'v22', 'v21'];
 
 function sh() {
   return { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY, 'Content-Type': 'application/json' };
@@ -78,6 +78,7 @@ async function testAds(accessToken) {
     });
     if (r.status === 404) continue;
     const txt = await r.text();
+    if (/UNSUPPORTED_VERSION/.test(txt)) continue;
     if (r.ok) {
       let ids = [];
       try { ids = (JSON.parse(txt).resourceNames || []).map(n => n.replace('customers/', '')); } catch (e) {}
@@ -115,6 +116,27 @@ exports.handler = async (event) => {
   if (!hasClient) {
     return page('Keys not saved yet',
       '<p>Save the Client ID and Client secret in Supabase first (SQL Editor, the one-time insert Claude gave you), then open this link again.</p>', false);
+  }
+
+  // ?test=1 — re-test with the saved login (no new sign-in needed)
+  if (q.test) {
+    if (!cfg.refresh_token) return page('Not connected yet', '<p><a href="?start=1">Connect Google Ads</a> first.</p>', false);
+    const rr = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: cfg.client_id, client_secret: cfg.client_secret, refresh_token: cfg.refresh_token, grant_type: 'refresh_token' }).toString()
+    });
+    const rt = await rr.json().catch(() => ({}));
+    if (!rr.ok || !rt.access_token) return page('Saved login was refused', '<p>' + esc(rt.error_description || rt.error || ('HTTP ' + rr.status)) + '. <a href="?start=1">Sign in again</a>.</p>', false);
+    const test = await testAds(rt.access_token);
+    const next = Object.assign({}, cfg, {
+      accessible_customers: test.ok ? test.ids : (cfg.accessible_customers || null),
+      last_test: { at: new Date().toISOString(), ok: test.ok, version: test.version || null, detail: test.detail || null }
+    });
+    try { await writeCfg(next); } catch (e) {}
+    return test.ok
+      ? page('Google Ads API works', '<p>✓ Answered on ' + esc(test.version) + '. Accounts it can see: <b>' + esc(test.ids.join(', ') || 'none') + '</b>.</p>', true)
+      : page('API test not passing yet', '<p><i>' + esc(test.detail) + '</i></p><p>If this mentions the developer token or test accounts, that is expected until Google approves Basic access.</p>', false);
   }
 
   if (q.start) {
