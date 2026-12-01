@@ -28,7 +28,7 @@ Object.keys(map).forEach(id => {
   const qa = [
     ['Did ' + ins.label + ' go out of business?', facts[id] || (ins.label + ' is no longer operating.')],
     ['Is ' + ins.label + ' still in business?', 'No. ' + ins.label + ' no longer services the systems it installed, but your system can still be serviced. Solar Review works on systems from any installer, including companies that have closed.'],
-    ['Who services ' + ins.label + ' solar systems in California now?', 'Solar Review (fixmy.energy) provides independent diagnostics, repair, monitoring, and battery retrofits for ' + ins.label + ' systems across San Diego County and across California.'],
+    ['Who services ' + ins.label + ' solar systems in California now?', 'Solar Review (fixmy.energy) provides independent diagnostics, repair, monitoring, and battery retrofits for ' + ins.label + ' systems across California, Utah, Texas, Nevada, Colorado and Wyoming.'],
     ['Is my ' + ins.label + ' warranty still valid?', 'Workmanship warranties generally die with the installer, but equipment warranties from the panel, inverter, and battery manufacturers usually survive. An independent inspection tells you what is still covered.'],
     ['What should I do about my ' + ins.label + ' system?', extra || ('Start with a free evaluation. We compare what your system should produce with what it actually produces, read any inverter error codes, and tell you plainly what is wrong and what the manufacturer warranties still cover.')],
     ['How much does an evaluation cost?', 'The first evaluation is free. We start with your photos and your utility bill, then schedule a technician visit or a guided video evaluation, and we explain any repair cost before work begins.']
@@ -40,7 +40,7 @@ Object.keys(map).forEach(id => {
     about: { '@type': 'Thing', name: ins.label + ' solar systems' }, publisher: { '@type': 'Organization', name: 'Solar Review', url: 'https://fixmy.energy', telephone: '+1-619-777-6527' } };
   const svc = { '@context': 'https://schema.org', '@type': 'Service', name: 'Independent service for ' + ins.label + ' solar systems', serviceType: 'Solar system diagnostics, repair and battery retrofit', url: url,
     provider: { '@type': 'Organization', name: 'Solar Review', url: 'https://fixmy.energy', telephone: '+1-619-777-6527' },
-    areaServed: ['San Diego County', 'Los Angeles County', 'Orange County', 'Riverside County', 'San Bernardino County'].map(n => ({ '@type': 'AdministrativeArea', name: n + ', California' })) };
+    areaServed: ['California', 'Utah', 'Texas', 'Nevada', 'Colorado', 'Wyoming'].map(n => ({ '@type': 'State', name: n })) };
   const bc = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
     { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://fixmy.energy/' },
     { '@type': 'ListItem', position: 2, name: 'Closed solar installers', item: 'https://fixmy.energy/defunct-solar-installers' },

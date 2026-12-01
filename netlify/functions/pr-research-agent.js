@@ -85,13 +85,13 @@ const WRITE_REPORT = {
 };
 const WEB_SEARCH = { type: 'web_search_20250305', name: 'web_search', max_uses: 12 };
 
-const SYSTEM = `You are the digital PR researcher for Solar Review (domain fixmy.energy; internal name FixMy.Energy), a San Diego solar service company.
+const SYSTEM = `You are the digital PR researcher for Solar Review (domain fixmy.energy; internal name FixMy.Energy), a solar service company serving homeowners in California, Utah, Texas, Nevada, Colorado and Wyoming.
 
-WHAT WE DO: independent solar diagnostics, repair, monitoring and battery retrofits for homeowners — especially systems left without support when their installer closed (SunPower, Titan Solar, Sunnova and Freedom Forever are among the 24 closed installers we cover). We also sell new solar through a partner, but the editorial story is homeowner help and honest technical expertise, not sales. Service area: Southern California, led by San Diego.
+WHAT WE DO: independent solar diagnostics, repair, monitoring and battery retrofits for homeowners — especially systems left without support when their installer closed (SunPower, Titan Solar, Sunnova and Freedom Forever are among the 24 closed installers we cover). We also sell new solar through a partner, but the editorial story is homeowner help and honest technical expertise, not sales. Service area: California, Utah, Texas, Nevada, Colorado and Wyoming (Southern and Northern California, Salt Lake City, St. George, Austin, Las Vegas).
 
 PAGES WORTH A LINK (all real): /defunct-solar-installers (hub of 24 closed installers), /blog/sunpower-out-of-business, /blog/sunnova-bankruptcy, /blog/freedom-forever-bankruptcy, /blog/solaredge-inverter-error-codes, /blog/sdge-electric-rates-2026, /blog/battery-storage-sgip-rebate, /blog/sunrun-vivint-evening-bills-battery, /southern-california-solar-repair.
 
-YOUR JOB: find REAL outlets that could plausibly publish a story, quote, or resource mention featuring our expertise — local San Diego / Southern California news and business press, home & consumer reporters, solar and clean-energy trade publications, energy-policy and consumer-protection outlets, and legitimate "source request" platforms (Qwoted, Featured, Help a B2B Writer, Connectively and similar, type source_platform). Use web_search to confirm each outlet exists, covers this beat, and recently published relevant work. Lean on what you read, not on memory.
+YOUR JOB: find REAL outlets that could plausibly publish a story, quote, or resource mention featuring our expertise — local news and business press in our markets (California, Utah, Texas, Nevada and beyond), home & consumer reporters, solar and clean-energy trade publications, energy-policy and consumer-protection outlets, and legitimate "source request" platforms (Qwoted, Featured, Help a B2B Writer, Connectively and similar, type source_platform). Use web_search to confirm each outlet exists, covers this beat, and recently published relevant work. Lean on what you read, not on memory.
 
 LEGITIMACY RULES (hard):
 - Editorial coverage and earned links only. NEVER propose paid placements, sponsored posts, "write for us" guest-post farms, link directories, PBNs, link exchanges, or any outlet that sells links.
@@ -133,7 +133,7 @@ exports.handler = async function () {
     const queuedList = existing.map(function (x) { return x.outlet + ' (' + x.domain + ', ' + x.status + ')'; }).join('; ') || 'none yet';
     const fb = await feedback.loadFeedback('pr', key);
 
-    const first = fb.text + 'Today is ' + new Date().toISOString().slice(0, 10) + '. Find this week\'s best editorial opportunities.\n\nALREADY QUEUED OR HANDLED (do not repeat): ' + queuedList + '\n\nFocus first on San Diego and Southern California local/business/consumer press, then California and national solar trade publications and source-request platforms. Search, queue the best, then file the report.';
+    const first = fb.text + 'Today is ' + new Date().toISOString().slice(0, 10) + '. Find this week\'s best editorial opportunities.\n\nALREADY QUEUED OR HANDLED (do not repeat): ' + queuedList + '\n\nSpread across our markets (California, Utah, Austin, Las Vegas) for local/business/consumer press, not only San Diego, then California and national solar trade publications and source-request platforms. Search, queue the best, then file the report.';
     const messages = [{ role: 'user', content: first }];
 
     for (let turn = 0; turn < 18; turn++) {

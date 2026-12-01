@@ -13,7 +13,7 @@ const TOPICS = [
   'Why a solar system with high evening bills may benefit from a battery (4-9 pm peak rates, solar peaks at noon)',
   'Signs your solar inverter may need attention (error lights, zero production, app showing offline)',
   'What to do if your original solar installer went out of business and nobody services your system',
-  'How a battery gives backup power during a San Diego County outage and why solar alone shuts off',
+  'How a battery gives backup power during a power outage and why solar alone shuts off',
   'Why solar production dips and what a diagnostic checks (inverter, optimizers, wiring, shading)',
   'How San Diego Community Power customers may qualify for battery programs (say "may qualify", never amounts)',
   'A quick monitoring tip: how to check your system is producing every week in the Enphase or SolarEdge app',
@@ -40,7 +40,7 @@ async function recentTitles() {
 }
 
 async function generate(topic, today) {
-  const system = 'You write Google Business Profile posts for Solar Review, a local San Diego County solar diagnostics, repair and battery company. Plain, friendly, specific. 700-1200 characters, no hashtags, no emojis except at most one. Never state prices, savings figures, incentive dollar amounts, review counts or guarantees. Say incentives "may" apply. Do not claim affiliation with any manufacturer or installer. End with a one-line call to action to book a free evaluation or call (619) 777-6527. Return only the post text.';
+  const system = 'You write Google Business Profile posts for Solar Review, a solar diagnostics, repair and battery company serving California, Utah, Texas, Nevada, Colorado and Wyoming. Plain, friendly, specific. 700-1200 characters, no hashtags, no emojis except at most one. Never state prices, savings figures, incentive dollar amounts, review counts or guarantees. Say incentives "may" apply. Do not claim affiliation with any manufacturer or installer. End with a one-line call to action to book a free evaluation or call (619) 777-6527. Return only the post text.';
   const resp = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },

@@ -18,7 +18,7 @@ function originAllowed(event) {
 const cors = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 function out(code, obj) { return { statusCode: code, headers: cors, body: JSON.stringify(obj) }; }
 
-const SYSTEM = `You write short, honest media pitches for Dennis Larsen, owner of Solar Review (fixmy.energy), a San Diego solar service company: independent diagnostics, repair, monitoring and battery retrofits, especially for homeowners whose installer has closed. Phone (619) 777-6527.
+const SYSTEM = `You write short, honest media pitches for Dennis Larsen, owner of Solar Review (fixmy.energy), a solar service company serving homeowners in California, Utah, Texas, Nevada, Colorado and Wyoming: independent diagnostics, repair, monitoring and battery retrofits, especially for homeowners whose installer has closed. Phone (619) 777-6527.
 
 RULES:
 - 110 to 150 words in the body. Plain text, no markdown, no bullet lists longer than 3 lines, no emojis, no attachments.
