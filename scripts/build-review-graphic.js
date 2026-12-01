@@ -1,5 +1,6 @@
 // Solar Review social review graphic — the ONE template (per Dennis, 2026-12-01).
 // Usage: node scripts/build-review-graphic.js spec.json
+// 1 photo -> photo inside the card (David Witthoft style); 2 photos -> photos layout; none -> quote card.
 // spec: { out, quote, highlight?, name, subtitle, label?, photos?: [path, path] }
 //  - photos given  -> "photos" layout (quote on top, two photos, name + CTA)
 //  - no photos     -> "quote card" layout (big white card)
@@ -13,7 +14,9 @@ let q = esc(spec.quote);
 if (spec.highlight) q = q.replace(esc(spec.highlight), '<span class="hl">' + esc(spec.highlight) + '</span>');
 const photos = (spec.photos || []).map(p => 'file://' + path.resolve(p));
 const stars = '<div class="stars">' + '★★★★★' + '</div>';
-const body = photos.length
+const body = photos.length === 1
+  ? '<div class="card c1"><div class="p1"><img src="' + photos[0] + '"></div>' + stars + '<div class="q q1">' + q + '</div></div>'
+  : photos.length
   ? stars + '<div class="q qp">&ldquo;' + q + '&rdquo;</div><div class="ph">' +
     photos.map(u => '<div class="pf"><img src="' + u + '"></div>').join('') + '</div>'
   : '<div class="card"><div class="mark">&ldquo;</div>' + stars + '<div class="q qc">' + q + '</div></div>';
@@ -37,6 +40,7 @@ body{width:1080px;height:1350px;background:#F3ECE2;font-family:IN;color:#1B1B1B;
 .card{flex:1;overflow:hidden;background:#FBF8F3;border:2px solid #E3DACC;border-radius:34px;padding:0 66px;display:flex;flex-direction:column;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.06)}
 .mark{font-family:PF;font-weight:800;color:#8DC63F;font-size:230px;line-height:.55;height:90px;margin-bottom:40px}
 .qc{font-size:88px;line-height:1.2;margin-top:44px}
+.c1{padding:30px 30px 40px;justify-content:flex-start}.c1 .stars{margin:36px 0 0 8px}.p1{height:470px;border-radius:20px;overflow:hidden}.p1 img{width:100%;height:100%;object-fit:cover;display:block}.q1{font-size:72px;line-height:1.15;margin:22px 8px 0}
 .bot{position:absolute;left:70px;right:70px;bottom:60px;display:flex;justify-content:space-between;align-items:center}
 .nm{font-weight:600;font-size:34px}.sub{font-weight:500;font-size:22px;color:#6B655C;margin-top:4px}
 .cta{background:#1B1B1B;color:#fff;border-radius:40px;padding:22px 40px;font-weight:600;font-size:27px}.cta b{color:#8DC63F;font-weight:600}
