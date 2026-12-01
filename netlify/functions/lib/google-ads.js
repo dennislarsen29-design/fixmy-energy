@@ -46,7 +46,18 @@ async function search(ver, token, customerId, query) {
       body: JSON.stringify(pageToken ? { query, pageToken } : { query })
     });
     const txt = await r.text();
-    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status + ': ' + txt.slice(0, 300)), { status: r.status, body: txt });
+    if (!r.ok) {
+      // Pull Google's real error codes out of the body (the first 300 chars cut them off).
+      let why = '';
+      try {
+        const e = JSON.parse(txt).error || {};
+        (e.details || []).forEach(d => (d.errors || []).forEach(x => {
+          why += ' [' + JSON.stringify(x.errorCode || {}) + ' ' + (x.message || '') + ']';
+        }));
+        if (!why) why = ' ' + (e.message || '');
+      } catch (_) { why = ' ' + txt.slice(0, 300); }
+      throw Object.assign(new Error('HTTP ' + r.status + ':' + why), { status: r.status, body: txt });
+    }
     const j = JSON.parse(txt || '{}');
     (j.results || []).forEach(x => out.push(x));
     if (!j.nextPageToken) break;
