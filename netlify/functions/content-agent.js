@@ -1,5 +1,6 @@
 // Content engine — weekly drafting agent (2026-11-23, per Dennis).
-// Drafts TWO blog articles (Wed + Fri) + THREE short posts for the week into content_posts (status 'draft').
+// Drafts TWO blog articles (Wed + Fri) + THREE short posts (Mon tip, Wed closed-installer help, Sat battery/outage)
+// + ONE customer-review post (Fri, Facebook + Instagram only) from pipeline_state 'approved_reviews' (2026-12-01, per Dennis: 4 posts a week) into content_posts (status 'draft').
 // Nothing is published here: Dennis approves each item in the portal (Agents -> Content), then
 // content-publish posts it at its scheduled time. Builds on the Google Business posts already written
 // (agent_reports agent='gbp') for voice and to avoid repeating topics.
@@ -18,7 +19,7 @@ const SYSTEM = [
   'California facts you may use: grid-tied solar without a battery shuts off during an outage (anti-islanding, a safety rule); electricity costs most roughly 4-9 pm when solar output has dropped; a NEM true-up settles a year of credits at once; manufacturer warranties usually survive an installer closing, what is lost is the company that files the claim and does the labor; a system can underperform while looking normal from the ground.',
   'BLOGS: write TWO articles (blog and blog2) on different search questions, each 900-1400 words, written to answer one real homeowner search question. Use h2 sections (4-6), short paragraphs, a list where it helps. Link to 2-4 of our existing pages using root-relative links from the list you are given (e.g. /blog/sunpower-out-of-business, /book). No external links. Do not include a title h1, CTA boxes or an FAQ section in body_html (the page adds those). 3-4 FAQ items that a homeowner would actually ask, answers 1-3 sentences. Pick a topic NOT already covered by an existing blog page.',
   'SHORT POSTS: three different topics, different from each other and from the recent Google Business posts. For each give: gbp (Google Business Profile, 600-1100 characters, no hashtags, ends with "Call (619) 777-6527 or book a free evaluation at fixmy.energy"); facebook (500-900 characters, friendly, 0-2 hashtags, ends with the same call to action); instagram (300-700 characters, hook in the first line, 4-7 relevant hashtags at the end, says "link in bio" instead of a URL); nextdoor (350-700 characters, neighbor-to-neighbor tone from Dennis, no hashtags, no hard sell, ends with the phone number). At most one emoji per post.',
-  'One short post per week should be a practical tip (how to check your system, what an error light means), one should explain a service, and one can be timely or seasonal (outages, heat, true-up season, holidays) for the week given.'
+  'The three short posts, IN THIS ORDER: (1) a practical quick tip (how to check your system, what an error light means, how to read the bill or the true-up, when to call); (2) help for owners of a solar company that closed (name a real closed installer from this list only: SunPower, Titan Solar, Sunnova, Sullivan Solar, Freedom Forever, Sunworks, Solcius, Lumio, Simply Solar, Solare Energy, PosiGen, Petersen-Dean, Sungevity) and what they should do now; (3) battery or outage topic (Powerwall backup, why solar shuts off in an outage, timely weather/outage angle for the week). Do not mention any incentive amount.'
 ].join('\n');
 
 const TOOL = {
@@ -86,8 +87,13 @@ exports.handler = async function (event) {
   const monday = mondayOf(now);
   const week = monday.toISOString().slice(0, 10);
   try {
-    const have = await C.sbGet('/content_posts?batch_week=eq.' + week + '&status=neq.rejected&select=id', key);
-    if (have.length && !force) return { statusCode: 200, body: 'batch for ' + week + ' already drafted' };
+    // Weeks can already hold hand-queued posts (e.g. the closed-installer series). Fill the rest of
+    // the week instead of skipping it: max 2 blogs and 4 posts a week in total.
+    const have = await C.sbGet('/content_posts?batch_week=eq.' + week + '&status=neq.rejected&select=id,kind', key);
+    const haveBlogs = have.filter(r => r.kind === 'blog').length;
+    const haveShorts = have.filter(r => r.kind === 'short').length;
+    const ranWeeks = ((await C.stateGet('content_agent_weeks', key).catch(() => null)) || {}).weeks || [];
+    if (!force && (ranWeeks.indexOf(week) > -1 || (haveBlogs >= 2 && haveShorts >= 4))) return { statusCode: 200, body: 'batch for ' + week + ' already drafted' };
 
     const [gbp, recent, blogPaths, imgs] = await Promise.all([
       C.sbGet('/agent_reports?agent=eq.gbp&select=title,body,created_at&order=created_at.desc&limit=10', key).catch(() => []),
@@ -128,7 +134,7 @@ exports.handler = async function (event) {
     const flags = [];
     const rows = [];
     const used = {};
-    const blogs = [out.blog, out.blog2].filter(x => x && x.title && x.body_html);
+    const blogs = [out.blog, out.blog2].filter(x => x && x.title && x.body_html).slice(0, force ? 2 : Math.max(0, 2 - haveBlogs));
     blogs.forEach((b, bi) => {
       let slug = C.slugify(b.slug || b.title);
       if (blogPaths.indexOf('/blog/' + slug) > -1 || used[slug]) slug = slug + '-' + week.slice(5).replace('-', '') + (bi ? '-b' : '');
@@ -143,21 +149,50 @@ exports.handler = async function (event) {
         scheduled_for: at(monday, bi ? 4 : 2, 16), status: 'draft'
       });
     });
+    // A hand-queued post already this week is a closed-installer post, so drop the model's
+    // installer slot (index 1) instead of posting two on the same theme.
+    const dropInstaller = !force && haveShorts > 0;
     out.shorts.slice(0, 3).forEach((s, i) => {
+      if (dropInstaller && i === 1) return;
       const ch = { gbp: s.gbp, facebook: s.facebook, instagram: s.instagram, nextdoor: s.nextdoor };
       C.CHANNELS.forEach(c => C.textProblems(ch[c]).forEach(p => flags.push('Post ' + (i + 1) + ' ' + c + ' ' + p)));
       const imgsFor = orderImages(imgs, s.image_hint);
       rows.push({
         batch_week: week, kind: 'short', topic: s.topic, title: s.headline, body: s.facebook, channels: ch,
         image_options: imgsFor, image_url: (imgsFor[0] || {}).url || null, image_source: (imgsFor[0] || {}).source || null,
-        scheduled_for: at(monday, [1, 3, 5][i], 17), status: 'draft'
+        scheduled_for: at(monday, [0, 2, 5][i], 17), status: 'draft'
       });
     });
+    // Review post (Friday): ONLY a real review Dennis approved, word for word, image already built
+    // with scripts/build-review-graphic.js. Never written by the model. FB + IG only (the review
+    // itself already lives on Google / Nextdoor).
+    let reviewNote = '';
+    try {
+      const rq = (await C.stateGet('approved_reviews', key)) || { items: [] };
+      const next = (rq.items || []).filter(r => !r.posted_at && !r.queued_week && r.image_url && r.quote && r.name)[0];
+      if (next) {
+        const first = String(next.name).split(' ')[0];
+        const q = '"' + next.quote + '"';
+        rows.push({
+          batch_week: week, kind: 'short', topic: 'Customer review', title: 'Customer review: ' + next.name, body: q,
+          channels: {
+            facebook: 'Thank you, ' + first + ', for the 5-star review! ⭐⭐⭐⭐⭐\n\n' + q + '\n\nNot sure your solar is working the way it should? We will check it for free, with no obligation: https://fixmy.energy/book',
+            instagram: '⭐⭐⭐⭐⭐ ' + q + ' — ' + next.name + '\n\nThank you, ' + first + '! Not sure your solar is working right? Free evaluation, no obligation. Link in bio.\n\n#solarrepair #solarreview #solarpanels #homesolar #customerreview'
+          },
+          image_options: [{ url: next.image_url, source: 'review_card', label: 'Review card' }], image_url: next.image_url, image_source: 'review_card',
+          scheduled_for: at(monday, 4, 17), status: 'draft'
+        });
+        next.queued_week = week;
+        await C.stateSet('approved_reviews', rq, key);
+        reviewNote = '\nPost 4 (Fri): customer review — ' + next.name;
+      } else reviewNote = '\nPost 4 (Fri): no approved review waiting. Send Claude a new Google/Nextdoor review and it will make the card.';
+    } catch (e) { reviewNote = '\nPost 4 (Fri): could not read approved reviews (' + e.message + ').'; }
     await C.sbPost('/content_posts', rows, key);
+    try { await C.stateSet('content_agent_weeks', { weeks: ranWeeks.concat([week]).slice(-12) }, key); } catch (e) {}
     if (ideas.length) await C.stateSet('content_topic_ideas', { items: [] }, key);   // offered once; the SEO agent re-queues anything still worth writing
 
     const summary = 'This week\'s content is ready to review in Agents -> Content.\n\n' + blogs.map((b, bi) => 'Blog ' + (bi + 1) + ': ' + b.title + ' (goes live ' + (bi ? 'Friday' : 'Wednesday') + ' once approved)').join('\n') + '\n' +
-      out.shorts.slice(0, 3).map((s, i) => 'Post ' + (i + 1) + ' (' + ['Tue', 'Thu', 'Sat'][i] + '): ' + s.topic).join('\n') +
+      out.shorts.slice(0, 3).map((s, i) => 'Post ' + (i + 1) + ' (' + ['Mon', 'Wed', 'Sat'][i] + '): ' + s.topic).join('\n') + reviewNote +
       (flags.length ? '\n\nCheck before approving: ' + flags.join('; ') : '') + '\n\nNothing is posted until you tap Approve.';
     try { await C.sbPost('/agent_reports', { agent: 'content', priority: 'normal', title: 'Content ready to approve — week of ' + weekLabel, body: summary, action_url: 'https://fixmy.energy/portal' }, key); } catch (e) {}
     return { statusCode: 200, body: 'drafted ' + rows.length + ' items for ' + week };
