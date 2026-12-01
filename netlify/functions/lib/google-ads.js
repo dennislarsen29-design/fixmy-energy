@@ -175,8 +175,16 @@ async function runJobs() {
     await writeKey('google_ads_jobs', Object.assign({}, doc, { jobs }));
     throw e;
   }
+  // Claim the jobs before running them, so the 5-minute runner and a manual
+  // run at the same moment can't both send the same change to Google.
+  const claimAt = new Date().toISOString();
+  todo.forEach(j => { j.status = 'running'; j.claimed_at = claimAt; });
+  await writeKey('google_ads_jobs', Object.assign({}, doc, { jobs }));
+  const fresh = await readKey('google_ads_jobs');
+  const mine = new Set(((fresh && fresh.jobs) || []).filter(x => x && x.status === 'running' && x.claimed_at === claimAt).map(x => x.id));
   let ran = 0;
   for (const j of todo) {
+    if (!mine.has(j.id)) continue;
     j.ran_at = new Date().toISOString(); j.version = ver;
     try {
       if (j.type === 'query') {
@@ -192,7 +200,11 @@ async function runJobs() {
     }
     ran++;
   }
-  await writeKey('google_ads_jobs', { jobs, last_run: new Date().toISOString() });
+  // Write back only our own jobs onto the latest copy (keeps anything queued meanwhile).
+  const latest = await readKey('google_ads_jobs');
+  const byId = new Map(todo.filter(j => mine.has(j.id)).map(j => [j.id, j]));
+  const merged = ((latest && latest.jobs) || jobs).map(x => (x && byId.has(x.id) && x.claimed_at === claimAt) ? byId.get(x.id) : x);
+  await writeKey('google_ads_jobs', Object.assign({}, latest || doc, { jobs: merged, last_run: new Date().toISOString() }));
   return { ran };
 }
 module.exports = { run, runJobs };
