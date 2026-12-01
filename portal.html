@@ -2699,10 +2699,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       // Cosmic paying Solar Review its 50% on a sold job is CASH COLLECTED (not Sales revenue).
       wrap('cosmic payments', c.from('commissions').select('amount,paid_at,sold_at,created_at').in('note', ['cosmic_sale', 'cosmic_done']).eq('status', 'paid').limit(1000)),
       // Bookings with no source at all: could be direct visits, or ad clicks that lost their tags (2026-11-05).
-      wrap('unattributed bookings', c.from('customers').select('id,created_at,lead_source,landing_page').is('utm_source', null).is('fbclid', null).is('gclid', null).not('arrival_window', 'is', null).eq('lead_source', 'inbound_web').gte('created_at', new Date(now.getTime() - 30 * 86400000).toISOString()).limit(500))
+      wrap('unattributed bookings', c.from('customers').select('id,created_at,lead_source,landing_page').is('utm_source', null).is('fbclid', null).is('gclid', null).not('arrival_window', 'is', null).eq('lead_source', 'inbound_web').gte('created_at', new Date(now.getTime() - 30 * 86400000).toISOString()).limit(500)),
+      // Google ads scoreboard (2026-12-01): leads from paid Google clicks + revenue, matched to GA4 cost per campaign.
+      wrap('google ad leads', c.from('customers').select('id,first_name,last_name,created_at,utm_campaign,utm_medium,gclid,gbraid,wbraid,arrival_window,sold_type,br_revenue,br_redline,archived,partial_capture').or('gclid.not.is.null,gbraid.not.is.null,wbraid.not.is.null,and(utm_source.eq.google,utm_medium.eq.cpc)').gte('created_at', '2026-04-01').limit(1000)),
+      wrap('google ad cost', c.from('pipeline_state').select('value,updated_at').eq('key', 'google_ads_cost').limit(1)),
+      wrap('revenue by customer', c.from('payments').select('customer_id,amount').eq('category', 'revenue').gte('created_at', '2026-04-01').limit(5000))
     ]);
     if (res[0].ok && res[10].ok) res[0].data = (res[0].data || []).concat((res[10].data || []).map(function(x){ return { amount: x.amount, created_at: x.paid_at || x.sold_at || x.created_at }; }).filter(function(x){ return new Date(x.created_at) >= prevStart; }));
-    var D = { now: now, pay: res[0], comm: res[1], shifts: res[2], agents: res[3], sys: res[4], seo: res[5], apps: res[6], seoq: res[7], road: res[8], meta: res[9], metaUnk: res[11], monthStart: monthStart, prevStart: prevStart, prevCut: prevCut, refreshed: new Date() };
+    var D = { now: now, pay: res[0], comm: res[1], shifts: res[2], agents: res[3], sys: res[4], seo: res[5], apps: res[6], seoq: res[7], road: res[8], meta: res[9], metaUnk: res[11], gads: res[12], gadsCost: res[13], gadsPay: res[14], monthStart: monthStart, prevStart: prevStart, prevCut: prevCut, refreshed: new Date() };
     // Earned dates need the per-job commission caches (same ones payroll uses).
     var commIds = {}; (D.comm.data || []).forEach(function(x){ commIds[x.customer_id] = x.line; });
     var ptoIds = (adminCustomers || []).filter(function(x){ return x.lead_category === 'new_solar' && x.sold_type && x.install_completed_at && !x.ns_pto_at && x.solar_status !== 'ns_pto'; }).map(function(x){ return x.id; });
@@ -3003,6 +3007,48 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       el2.innerHTML = h + '<div id="sunAdsQueue"></div>'; try { _sunAdsQueueLoad(false); } catch (e) {}
     }).catch(function(){ var e3 = document.getElementById('sunMetaAds'); if (e3) e3.innerHTML = '<div class="sun-row"><span class="sun-dot sun-d-unk"></span><div class="b"><strong>Per-ad results: not available</strong><span>Could not reach the Meta function.</span></div></div>'; });
   };
+  // Google ads scoreboard (2026-12-01, per Dennis): spend per campaign (GA4, from the linked Ads account)
+  // vs what OUR records say those clicks became. Leads are matched to a campaign by utm_campaign = the Google
+  // campaign id (account Final URL suffix). Older leads carry only a click id and show as "campaign not recorded".
+  function _sunGoogleAdsHtml(D) {
+    var head = '<section class="sun-panel" aria-label="Google ads"><div class="sun-ph"><h2>' + _sunIco('spark') + 'Google ads</h2><span class="sun-note">spend vs real leads, bookings and money, since Apr 2026</span></div>';
+    if (!D.gads || !D.gads.ok) return head + '<div class="sun-empty">Unknown: Google ad leads could not be loaded.</div></section>';
+    var cost = null; try { var v = D.gadsCost && D.gadsCost.ok && D.gadsCost.data[0] && D.gadsCost.data[0].value; cost = v ? (typeof v === 'string' ? JSON.parse(v) : v) : null; } catch (e) {}
+    var pay = {}; ((D.gadsPay && D.gadsPay.data) || []).forEach(function(p){ pay[p.customer_id] = (pay[p.customer_id] || 0) + (parseFloat(p.amount) || 0); });
+    var leads = (D.gads.data || []).filter(function(r){ return !r.archived && !r.partial_capture && !/^test/i.test(r.first_name || ''); });
+    var camps = {}, order = [];
+    ((cost && cost.rows) || []).forEach(function(r){ camps[r.id] = { name: r.name, cost: r.cost, cost30: r.cost30, clicks: r.clicks, leads: 0, booked: 0, sold: 0, cash: 0, value: 0, names: [] }; order.push(r.id); });
+    var unk = { name: 'Google ad click, campaign not recorded', cost: null, leads: 0, booked: 0, sold: 0, cash: 0, value: 0, names: [] };
+    leads.forEach(function(r){
+      var id = (r.utm_campaign || '').trim(), o = camps[id];
+      if (!o && /^\d{6,}$/.test(id)) { o = camps[id] = { name: 'Campaign ' + id, cost: null, leads: 0, booked: 0, sold: 0, cash: 0, value: 0, names: [] }; order.push(id); }
+      if (!o) o = unk;
+      o.leads++; if (r.arrival_window) o.booked++;
+      if (r.sold_type) { o.sold++; o.names.push(((r.first_name || '') + ' ' + (r.last_name || '')).trim()); }
+      o.cash += pay[r.id] || 0;
+      if (r.sold_type === 'battery_retrofit') { var g = (parseFloat(r.br_revenue) || 0) - (parseFloat(r.br_redline) || 0); if (g > 0) o.value += g; }
+    });
+    var m = function(n){ return n == null ? '&mdash;' : '$' + Math.round(n).toLocaleString(); };
+    var spend = order.reduce(function(t, id){ return t + (camps[id].cost || 0); }, 0);
+    var all = order.map(function(id){ return camps[id]; }).concat(unk.leads ? [unk] : []);
+    var cash = all.reduce(function(t, o){ return t + o.cash; }, 0), val = all.reduce(function(t, o){ return t + o.value; }, 0);
+    var h = head + '<div class="sun-metrics">'
+      + _sunMetric('gads_spend', 'Spent', cost && cost.ok && cost.rows.length ? m(spend) : 'Not connected', cost && cost.at ? 'as of ' + new Date(cost.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'needs Google Ads linked to Analytics', '<b>Definition:</b> Google Ads cost since Apr 1, 2026, read nightly from Google Analytics (the linked Ads account).<br><b>Limit:</b> blank until Google Ads is linked to the Analytics property.', !(cost && cost.ok && cost.rows.length))
+      + _sunMetric('gads_leads', 'Leads from ad clicks', leads.length.toLocaleString(), leads.filter(function(r){ return r.arrival_window; }).length + ' booked', '<b>Definition:</b> leads carrying a Google ad click id (gclid, or gbraid/wbraid on iPhones) or utm google/cpc.<br><b>Limit:</b> people who saw an ad and later called or booked another way are not counted.')
+      + _sunMetric('gads_cash', 'Cash collected', m(cash), 'from those leads', '<b>Definition:</b> revenue payments recorded on those leads (diagnostic fees etc.).')
+      + _sunMetric('gads_value', 'Battery value sold', m(val), 'gross commission, may not be paid yet', '<b>Definition:</b> Revenue minus redline on battery jobs from those leads. Counts when sold, before the installer pays.')
+      + '</div>';
+    h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="text-align:left;color:var(--mu)"><th style="padding:4px 6px">Campaign</th><th>Spent</th><th>Last 30d</th><th>Leads</th><th>Booked</th><th>Sold</th><th>Cash</th><th>Battery value</th></tr>';
+    all.forEach(function(o){
+      h += '<tr style="border-top:1px solid var(--line,#ddd)"><td style="padding:5px 6px"><b>' + _sunEsc(o.name) + '</b>' + (o.names.length ? '<br><span style="color:var(--mu)">' + _sunEsc(o.names.join(', ')) + '</span>' : '') + '</td><td>' + m(o.cost) + '</td><td>' + m(o.cost30) + '</td><td>' + o.leads + '</td><td>' + o.booked + '</td><td>' + o.sold + '</td><td>' + m(o.cash) + '</td><td>' + m(o.value || null) + '</td></tr>';
+    });
+    h += '</table></div>';
+    var why = !cost ? 'Spend has not been synced yet. It fills in after the nightly Analytics sync once Google Ads is linked to Analytics.'
+      : !cost.ok ? 'Spend sync failed (' + _sunEsc(cost.reason || 'error') + ').'
+      : !cost.rows.length ? 'Analytics returned no Google Ads cost. Link Google Ads to the Analytics property (Google Ads: Tools, Data manager, Google Analytics).' : '';
+    h += '<div class="sun-why" style="margin-top:6px">' + (why ? why + ' ' : '') + 'A lead is tied to a campaign only when its link carried the campaign id (account Final URL suffix, set Dec 2026). Earlier leads show as &ldquo;campaign not recorded&rdquo;. Calls straight to the phone number and people who booked later without clicking are not in these counts.</div></section>';
+    return h;
+  }
   function _sunMetaHtml(D) {
     var head = '<section class="sun-panel" aria-label="Meta ads"><div class="sun-ph"><h2>' + _sunIco('spark') + 'Meta ads</h2><span class="sun-note">leads tied to Facebook / Instagram clicks</span></div>';
     if (!D.meta || !D.meta.ok) return head + '<div class="sun-empty">Unknown: Meta-attributed leads could not be loaded.</div></section>';
@@ -3141,6 +3187,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     h += _sunRoadmapHtml(D);
     h += _sunOnboardSopHtml();
     h += _sunSeoHtml(D);
+    h += _sunGoogleAdsHtml(D);
     h += _sunMetaHtml(D);
     h += window._sunStackHtml();
     // agent issues + health

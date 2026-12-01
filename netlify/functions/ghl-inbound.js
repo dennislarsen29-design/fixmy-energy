@@ -65,7 +65,7 @@ exports.handler = async function(event) {
   // Ad attribution — captured client-side (UTM/gclid/fbclid), passed through in the payload.
   // These columns are added by 20260704_attribution_columns.sql; writes retry without them
   // if the migration hasn't been applied yet.
-  const ATTR_KEYS = ['utm_source','utm_medium','utm_campaign','utm_term','utm_content','gclid','fbclid','landing_page'];
+  const ATTR_KEYS = ['utm_source','utm_medium','utm_campaign','utm_term','utm_content','gclid','gbraid','wbraid','fbclid','landing_page'];
   const attribution = {};
   ATTR_KEYS.forEach(k => {
     const v = (payload[k] == null ? '' : String(payload[k])).trim();
@@ -155,9 +155,16 @@ exports.handler = async function(event) {
   const techNote       = (payload.tech_note       == null ? '' : String(payload.tech_note)).trim();
   if (yearsInstalled) noteText += ' Years installed: ' + yearsInstalled + '.';
   if (techNote)       noteText += ' Note for tech: ' + techNote;
-  if (Object.keys(attribution).length) {
-    noteText += ' [src: ' + (attribution.utm_source || (attribution.gclid ? 'google/gclid' : attribution.fbclid ? 'facebook/fbclid' : 'direct'))
-      + (attribution.utm_campaign ? ' · ' + attribution.utm_campaign : '') + ']';
+  // Always state the source in the note (2026-12-01): if a tracking column write ever
+  // fails, the note still records where this lead came from.
+  {
+    const clickId = attribution.gclid ? 'google ad click' : (attribution.gbraid || attribution.wbraid) ? 'google ad click (iPhone)' : attribution.fbclid ? 'facebook ad click' : '';
+    const src = [attribution.utm_source, attribution.utm_medium].filter(Boolean).join('/');
+    const parts = [src || clickId || (Object.keys(attribution).length ? 'direct' : 'no source captured')];
+    if (src && clickId) parts.push(clickId);
+    if (attribution.utm_campaign) parts.push('campaign ' + attribution.utm_campaign);
+    if (attribution.landing_page) parts.push('landed on ' + attribution.landing_page.slice(0, 80));
+    if (!isPartial || Object.keys(attribution).length) noteText += ' [src: ' + parts.join(' · ') + ']';
   }
 
   // ── Build the customer record ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -197,9 +204,12 @@ exports.handler = async function(event) {
     let bodyText = await resp.text();
     const columnMissing = !resp.ok && resp.status === 400 && /column|PGRST204/i.test(bodyText);
     if (columnMissing && ATTR_KEYS.some(k => k in bodyObj)) {
-      console.warn('Attribution columns missing — retrying without them. Run 20260704_attribution_columns.sql.');
+      // Drop only the column PostgREST named (2026-12-01): stripping every tracking
+      // field on any hiccup is how ~1 in 4 web leads lost their source silently.
+      const named = (bodyText.match(/'([a-z_]+)' column/) || [])[1];
       const stripped = { ...bodyObj };
-      ATTR_KEYS.forEach(k => delete stripped[k]);
+      if (named && named in stripped) { delete stripped[named]; console.error('ghl-inbound: column missing, dropped only', named); }
+      else { console.error('ghl-inbound: write failed, retrying without tracking fields:', bodyText.slice(0, 200)); ATTR_KEYS.forEach(k => delete stripped[k]); }
       resp = await fetch(url, {
         method,
         headers: { ...supaHeaders, 'Prefer': 'return=representation' },

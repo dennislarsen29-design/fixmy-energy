@@ -347,6 +347,57 @@ exports.handler = async function() {
       }
     }
 
+    // 5. Google Ads cost per campaign (2026-12-01). GA4 receives cost/clicks from the
+    // linked Google Ads account, so no Ads API developer token is needed. Stored in
+    // pipeline_state 'google_ads_cost' for S.U.N.'s Google ads scoreboard. Needs Google Ads
+    // linked to this GA4 property; without the link GA4 returns no rows (reported as such).
+    if (process.env.GA4_PROPERTY_ID) {
+      const at = new Date().toISOString();
+      let gac = { at, ok: false, rows: [], reason: null };
+      try {
+        const r = await fetch('https://analyticsdata.googleapis.com/v1beta/properties/' + process.env.GA4_PROPERTY_ID + ':runReport', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dateRanges: [{ startDate: '2026-04-01', endDate: end, name: 'all' }, { startDate: start, endDate: end, name: 'd30' }],
+            dimensions: [{ name: 'sessionGoogleAdsCampaignId' }, { name: 'sessionGoogleAdsCampaignName' }],
+            metrics: [{ name: 'advertiserAdCost' }, { name: 'advertiserAdClicks' }, { name: 'advertiserAdImpressions' }],
+            limit: 200
+          })
+        });
+        if (r.ok) {
+          const j = await r.json();
+          const by = {};
+          (j.rows || []).forEach(row => {
+            const d = row.dimensionValues;
+            const id = d[0].value, name = d[1].value;
+            const range = (d[2] && d[2].value) || 'all';
+            if (!id || id === '(not set)') return;
+            const o = by[id] = by[id] || { id, name, cost: 0, clicks: 0, impr: 0, cost30: 0, clicks30: 0 };
+            const cost = parseFloat(row.metricValues[0].value || '0'), clicks = parseInt(row.metricValues[1].value || '0', 10);
+            if (range === 'd30') { o.cost30 = cost; o.clicks30 = clicks; }
+            else { o.cost = cost; o.clicks = clicks; o.impr = parseInt(row.metricValues[2].value || '0', 10); }
+          });
+          gac.rows = Object.values(by).sort((a, b) => b.cost - a.cost);
+          gac.ok = true;
+          if (!gac.rows.length) gac.reason = 'no_rows';
+        } else {
+          gac.reason = 'http_' + r.status;
+          console.warn('seo-insights: google ads cost failed', r.status, (await r.text()).slice(0, 200));
+        }
+      } catch (e) { gac.reason = 'error: ' + e.message; }
+      summary.adsCost = gac.ok ? gac.rows.length : null;
+      summary.adsCostReason = gac.reason;
+      try {
+        const key = process.env.SUPA_SERVICE_KEY;
+        await fetch(SUPA_REST + '/pipeline_state', {
+          method: 'POST',
+          headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ key: 'google_ads_cost', value: JSON.stringify(gac), updated_at: at })
+        });
+      } catch (e) { console.warn('seo-insights: google_ads_cost write failed —', e.message); }
+    }
+
     console.log('seo-insights:', JSON.stringify(summary));
     // ⚠️ writeStatus() takes an explicit field list rather than spreading ...summary —
     // deliberate, so a stray field on `summary` can't leak into the persisted status
@@ -361,6 +412,8 @@ exports.handler = async function() {
       ga4Reason: summary.ga4Reason || null, ga4Hint: summary.ga4Hint || null,
       campaigns: summary.campaigns != null ? summary.campaigns : null,
       campaignsReason: summary.campaignsReason || null,
+      adsCost: summary.adsCost != null ? summary.adsCost : null,
+      adsCostReason: summary.adsCostReason || null,
       site, window: start + '→' + end,
       hint: summary.emptyWindow
         ? 'Google answered normally but reported zero impressions for the whole window. The credential is fine — the site genuinely has no search visibility.'
