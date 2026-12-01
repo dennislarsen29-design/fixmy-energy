@@ -105,14 +105,24 @@ exports.handler = async function (event) {
       '\nOther pages you may link: /book, /defunct-solar-installers, /sunpower, /titan, /sunnova, /southern-california-solar-repair\n\n' +
       'RECENT GOOGLE BUSINESS POSTS (match this voice, do not repeat these topics):\n' + gbpText + '\n\nCONTENT ALREADY DRAFTED OR PUBLISHED (do not repeat):\n' + recentText + ideasText;
 
-    const resp = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 16000, system: SYSTEM, tools: [TOOL], tool_choice: { type: 'tool', name: 'submit_content_batch' }, messages: [{ role: 'user', content: user }] })
-    });
-    if (!resp.ok) throw new Error('Claude ' + resp.status + ' ' + (await resp.text()).slice(0, 200));
-    const j = await resp.json();
-    const out = ((j.content || []).find(b => b.type === 'tool_use') || {}).input;
+    // Sonnet 5.5 rejects a forced tool_choice (type 'tool'/'any'), which made every run fail
+    // since 2026-11-23. Use auto and nudge once if the model answers without the tool.
+    const msgs = [{ role: 'user', content: user }];
+    let out = null;
+    for (let attempt = 0; attempt < 2 && !out; attempt++) {
+      const resp = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 16000, system: SYSTEM, tools: [TOOL], tool_choice: { type: 'auto' }, messages: msgs })
+      });
+      if (!resp.ok) throw new Error('Claude ' + resp.status + ' ' + (await resp.text()).slice(0, 200));
+      const j = await resp.json();
+      out = ((j.content || []).find(b => b.type === 'tool_use') || {}).input || null;
+      if (!out) {
+        msgs.push({ role: 'assistant', content: (j.content && j.content.length) ? j.content : [{ type: 'text', text: '(no answer)' }] });
+        msgs.push({ role: 'user', content: 'Submit this week\'s batch now by calling submit_content_batch. Do not answer in plain text.' });
+      }
+    }
     if (!out || !out.blog || !Array.isArray(out.shorts)) throw new Error('no content returned');
 
     const flags = [];
