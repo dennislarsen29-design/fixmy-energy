@@ -2780,9 +2780,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       if (/^SEO change waiting/i.test(r.title || '') && r.action_url) add({ key: 'seopr_' + r.id, kind: 'today', title: r.title, why: 'The SEO agent drafted this title/meta fix as a pull request. It goes live only when you merge it; it is then measured for ~2 weeks and the result feeds its next run.', owner: 'Dennis', age: _sunAgo(new Date(r.created_at).getTime()), due: null, impact: null, primary: ['Review & merge', "window.open('" + String(r.action_url).replace(/[^\w:\/.\-?=&%#]/g, '') + "','_blank')"] });
       else if (/^SEO experiments measured/i.test(r.title || '')) add({ key: 'seores_' + r.id, kind: 'clean', title: r.title, why: 'Results of earlier SEO changes are in. The agent has already learned from them; open the Agent Inbox to read what worked.', owner: 'Dennis', age: _sunAgo(new Date(r.created_at).getTime()), due: null, impact: null, primary: ['Mark read', "_sunResolveIssue('[\"" + r.id + "\"]')"] });
     });
+    // Postcard scans (mail-scan.js files one agent_reports row per card, first scan only).
+    (D.agents.data || []).forEach(function(r){
+      if (r.agent !== 'mail' || !/^Mailer scanned/i.test(r.title || '')) return;
+      var lid = (String(r.action_url || '').match(/openlead=([0-9a-f-]{36})/i) || [])[1];
+      var lc = lid && (adminCustomers || []).filter(function(x){ return x.id === lid; })[0];
+      if (lc && (lc.diagnostic_date || lc.sold_type || lc.arrival_window)) return; // already booked
+      add({ key: 'mailscan_' + r.id, kind: 'today', title: r.title.replace(/^Mailer scanned:/i, 'Scanned your mailer:'), why: 'They scanned the postcard QR and went to the booking page. Call them if they don\'t book.', owner: 'Dennis', age: _sunAgo(new Date(r.created_at).getTime()), due: null, impact: null, primary: lid ? ['Open lead', "window._openLeadAnywhere('" + lid + "')"] : ['Mark done', "_sunResolveIssue('[\"" + r.id + "\"]')"] });
+    });
     out.issues = [];
     var groups = {};
-    (D.agents.data || []).forEach(function(r){ var k = _sunIssueKey(r); (groups[k] = groups[k] || { rows: [], key: k }).rows.push(r); });
+    (D.agents.data || []).forEach(function(r){ if (r.agent === 'mail') return; var k = _sunIssueKey(r); (groups[k] = groups[k] || { rows: [], key: k }).rows.push(r); });
     Object.keys(groups).forEach(function(k){
       var g = groups[k], rows = g.rows, urgent = rows.some(function(r){ return r.priority === 'urgent'; }), hi = rows.some(function(r){ return r.priority === 'high'; });
       var first = rows.reduce(function(m, r){ return r.created_at < m ? r.created_at : m; }, rows[0].created_at);
@@ -39112,6 +39120,36 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   // Check the moment the app is actually back in front of someone.
   document.addEventListener('visibilitychange', function(){ if (!document.hidden) _pvCheckForUpdate(); });
   window.addEventListener('pageshow', function(e){ if (e.persisted) _pvCheckForUpdate(); });
+
+  // ── Mailer-scan text deep link: /portal?openlead=<customer id> opens that lead (Black Box or Portal)
+  // in the admin lead editor once the admin dashboard has loaded. Black Box leads aren't in adminCustomers,
+  // so the record is fetched and added first.
+  window._openLeadAnywhere = async function (id) {
+    try {
+      if (!(typeof adminCustomers !== 'undefined' && Array.isArray(adminCustomers))) return false;
+      if (!adminCustomers.some(function (x) { return x.id === id; })) {
+        var cl = supabase.createClient(SUPA_URL, SUPA_KEY);
+        var r = await cl.from('customers').select('*').eq('id', id).limit(1);
+        if (r.error || !r.data || !r.data.length) { alert('Could not load that lead' + (r.error ? ': ' + r.error.message : '.')); return true; }
+        adminCustomers.push(r.data[0]);
+      }
+      if (typeof openLeadEditor === 'function') openLeadEditor(id);
+      return true;
+    } catch (e) { return false; }
+  };
+  (function () {
+    try { var _ol = new URLSearchParams(location.search).get('openlead'); if (_ol && /^[0-9a-f-]{36}$/i.test(_ol)) sessionStorage.setItem('pvOpenLead', _ol); } catch (e) {}
+    var tries = 0;
+    var t = setInterval(async function () {
+      tries++;
+      var id = null; try { id = sessionStorage.getItem('pvOpenLead'); } catch (e) {}
+      if (!id || tries > 120) { clearInterval(t); return; }
+      if (typeof CURRENT_ROLE === 'undefined' || CURRENT_ROLE !== 'admin' || !document.getElementById('editorSlot')) return;
+      if (typeof adminCustomers === 'undefined' || !Array.isArray(adminCustomers) || !adminCustomers.length) return;
+      clearInterval(t); try { sessionStorage.removeItem('pvOpenLead'); } catch (e) {}
+      await window._openLeadAnywhere(id);
+    }, 1000);
+  })();
 
   // ── "Customer approved — sign the CPUC" text-message deep link ──────────────
   // /portal?signdoc=<customer id> is stashed before login, then opens the CPUC signing screen
