@@ -22,8 +22,12 @@ const AUDIENCES = {
   blackbox: 'Black Box leads (closed installer)',
   sunrun: 'Sunrun / Vivint layer',
   neighbors: 'Neighbors of recent installs',
-  winback: 'Battery win-back (past diagnostic customers)'
+  winback: 'Battery win-back (past diagnostic customers)',
+  battery_neighbors: 'Neighbors of a battery install'
 };
+// Strict SDCP member ZIPs (copy of portal.html SDCP_ZIPS; boundary-straddling ZIPs deliberately excluded).
+const SDCP_ZIPS = new Set('92037,92101,92102,92103,92104,92105,92106,92107,92108,92109,92110,92111,92113,92114,92115,92116,92117,92118,92119,92120,92121,92122,92123,92124,92126,92127,92128,92129,92130,92131,92132,92134,92135,92136,92139,92140,92145,92147,92154,92161,92173,91910,91911,91912,91913,91914,91915,92007,92024,91932,91941,91942,91943,91944,91950,91901,91902,91905,91906,91916,91917,91931,91934,91935,91948,91962,91963,91977,91978,91980,92003,92004,92028,92036,92040,92059,92060,92061,92065,92066,92070,92082,92086'.split(','));
+const sdcpLine = zip => SDCP_ZIPS.has(String(zip || '').slice(0, 5)) ? 'San Diego Community Power battery incentives, if you qualify' : 'Local battery incentives, where available';
 const PHONE = '(619) 777-6527';
 
 async function rest(path, opts) {
@@ -119,7 +123,7 @@ async function buildAudience(audience, params, s) {
   if (audience === 'blackbox') rows = await pageAll('customers?select=' + SEL + '&or=(black_box.eq.true,lead_source.eq.orphaned_list)&lead_source=neq.sunrun_layer');
   else if (audience === 'sunrun') rows = await pageAll('customers?select=' + SEL + '&lead_source=eq.sunrun_layer');
   else if (audience === 'winback') rows = await pageAll('customers?select=' + SEL + '&sold_type=eq.diagnostic');
-  else if (audience === 'neighbors') rows = await pageAll('customers?select=' + SEL + '&lat=not.is.null&lng=not.is.null');
+  else if (audience === 'neighbors' || audience === 'battery_neighbors') rows = await pageAll('customers?select=' + SEL + '&lat=not.is.null&lng=not.is.null');
   else throw new Error('unknown audience');
 
   const paid = new Set();
@@ -129,10 +133,12 @@ async function buildAudience(audience, params, s) {
   (await pageAll('mail_pieces?select=id,customer_id&status=eq.sent&mode=eq.live&sent_at=gte.' + since)).forEach(p => p.customer_id && recent.add(p.customer_id));
 
   let anchors = [];
-  if (audience === 'neighbors') {
+  const nearby = audience === 'neighbors' || audience === 'battery_neighbors';
+  if (nearby) {
     const now = Date.now(), win = 30 * 864e5;
     anchors = rows.filter(c => {
       if (!c.sold_type || c.archived || !c.lat || !c.lng) return false;
+      if (audience === 'battery_neighbors' && c.sold_type !== 'battery_retrofit') return false;
       const d1 = c.install_date ? Date.parse(c.install_date) : NaN;
       const d2 = c.install_completed_at ? Date.parse(c.install_completed_at) : NaN;
       return (!isNaN(d1) && Math.abs(d1 - now) <= win) || (!isNaN(d2) && now - d2 <= win);
@@ -150,7 +156,7 @@ async function buildAudience(audience, params, s) {
     if (audience === 'winback' && (c.sold_type !== 'diagnostic')) { bump('not a diagnostic customer'); continue; }
     if (recent.has(c.id)) { bump('mailed recently'); continue; }
     let near = null;
-    if (audience === 'neighbors') {
+    if (nearby) {
       let best = Infinity;
       for (const a of anchors) { const d = miles(c.lat, c.lng, a.lat, a.lng); if (d < best) { best = d; near = a; } }
       if (best > radius) { bump('not near an install'); continue; }
@@ -164,14 +170,15 @@ async function buildAudience(audience, params, s) {
       const ins = firstInstaller(c.original_installer);
       merge.installer_line = ins ? ('Was your system installed by ' + titleCase(ins).replace(/\bSunpower\b/, 'SunPower') + (c.install_year ? ' in ' + c.install_year : '') + '? If they no longer service it, we do.') : 'Many solar installers have closed and left homeowners with no one to call.';
     }
-    if (audience === 'neighbors') merge.near_city = titleCase((parseAddress(near.address) || to).address_city);
+    if (nearby) merge.near_city = titleCase((parseAddress(near.address) || to).address_city);
+    if (audience === 'battery_neighbors') merge.sdcp_line = sdcpLine(to.address_zip);
     const name = cardName(c);
     merge.name_suffix = (audience === 'winback' && c.first_name) ? ', ' + titleCase(c.first_name) : '';
     to.name = name.slice(0, 40);
     pieces.push({ customer_id: c.id, to_address: to, merge });
     if (pieces.length >= maxPieces) { bump('over the piece limit (' + maxPieces + ')'); break; }
   }
-  if (audience === 'neighbors') ex['installs used as anchors'] = anchors.length;
+  if (nearby) ex['installs used as anchors'] = anchors.length;
   return { pieces, excluded: ex, total: rows.length };
 }
 
@@ -180,6 +187,13 @@ const COPY = {
   blackbox: { head: 'Is anyone still looking after your solar?', sub: '{{installer_line}}', back: 'We fix and service solar systems from any installer, including companies that have gone out of business: inverters, error codes, warranty claims and batteries. It starts with a free solar evaluation.' },
   sunrun: { head: 'Have a Sunrun or Vivint system?', sub: 'Still paying for power in the evening?', back: 'Ask us how a home battery fits with the solar you already have. We service systems from any installer. It starts with a free evaluation, with no commitment.' },
   neighbors: { head: 'We\'re working on a solar system in {{near_city}}', sub: 'While we\'re in the neighborhood, we\'d be glad to check yours.', back: 'Free solar evaluation for neighbors, any installer: is your system making the power it should? Repairs, warranty claims and battery add-ons.' },
+  battery_neighbors: { head: 'Your neighbor in {{near_city}} just added a home battery', sub: 'Here\'s why more homes near you are adding one.', back: '<ul style="margin:0 0 0 .14in;padding:0">' +
+    '<li>Keep the lights on during outages</li>' +
+    '<li>Use stored solar in the evening, when power costs the most (time-of-use)</li>' +
+    '<li>Get paid to share power during grid emergencies (virtual power plant programs)</li>' +
+    '<li>{{sdcp_line}}</li>' +
+    '<li>Lease-to-own options with an up-front discount</li></ul>' +
+    '<div style="font-size:7pt;color:#666;margin-top:.04in">Programs, incentives and eligibility vary. Your free evaluation shows what you qualify for.</div>' },
   winback: { head: 'Ready for backup power{{name_suffix}}?', sub: 'You trusted us with your solar check-up.', back: 'A home battery keeps the lights on during an outage and works with the solar you already have. Ask us about adding one to your system.' }
 };
 function bookUrl(campaignId) {
@@ -214,14 +228,16 @@ function frontHtml(aud, img) {
 function backHtml(aud, campaignId) {
   const c = COPY[aud]; const url = bookUrl(campaignId);
   const qr = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=0&data=' + encodeURIComponent(url);
-  // Left 2.9in only: Lob prints the address block + postage on the right side.
+  // Lob keeps the lower-right ~3.3in x 2.4in (0.275in from right, 0.25in from bottom) for the address + postage,
+  // so the message runs full width across the top and the booking box stays in the lower-left 2.3in.
   return '<html><head><meta charset="UTF-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet"><style>' +
     '*{margin:0;padding:0;box-sizing:border-box}body{width:6.25in;height:4.25in;background:#F3ECE2;color:#1B1B1B;font-family:Inter,Arial,sans-serif;position:relative}' +
-    '.l{position:absolute;top:.3in;left:.3in;width:2.85in;bottom:.3in}.t{font-size:9.5pt;line-height:1.4}.k{font-weight:700;font-size:11pt;margin:.12in 0 .06in}' +
-    '.row{display:flex;gap:.1in;align-items:center;margin-top:.1in}.qr{width:.95in;height:.95in}.u{font-size:8.5pt;line-height:1.35}.u b{font-size:10pt}' +
-    '.f{position:absolute;bottom:0;left:0;font-size:6.5pt;color:#666}' +
-    '</style></head><body><div class="l"><div class="t">' + c.back + '</div><div class="k">Book your free evaluation</div>' +
-    '<div class="row"><img class="qr" src="' + qr + '"><div class="u">Scan, or visit<br><b>fixmy.energy/book</b><br>or call <b>' + PHONE + '</b></div></div>' +
+    '.top{position:absolute;top:.28in;left:.3in;right:.3in;height:1.3in;font-size:9.5pt;line-height:1.38;overflow:hidden}.top ul{columns:2;column-gap:.25in}.top li{break-inside:avoid;margin-bottom:.03in}' +
+    '.l{position:absolute;left:.3in;bottom:.25in;width:2.3in}.k{font-weight:700;font-size:10.5pt;margin-bottom:.06in}' +
+    '.row{display:flex;gap:.1in;align-items:center}.qr{width:.85in;height:.85in;flex:none}.u{font-size:8pt;line-height:1.35}.u b{font-size:9pt}' +
+    '.f{font-size:6pt;color:#666;margin-top:.08in}' +
+    '</style></head><body><div class="top">' + c.back + '</div><div class="l"><div class="k">Book your free evaluation</div>' +
+    '<div class="row"><img class="qr" src="' + qr + '"><div class="u">Scan, or visit<br><b>fixmy.energy/book</b><br>or call<br><b>' + PHONE + '</b></div></div>' +
     '<div class="f">Solar Review · Don\'t want mail from us? Email info@fixmy.energy</div></div></body></html>';
 }
 
@@ -284,4 +300,4 @@ async function sendCampaign(campaignId, opts) {
   return { sent, failed, mode, urls };
 }
 
-module.exports = { houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
+module.exports = { sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };

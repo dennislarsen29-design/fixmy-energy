@@ -62,7 +62,7 @@ exports.handler = async function (event) {
       if (live && !pub.live_ready) return J(400, { error: 'no_live_key', message: 'Add your Lob live key (lob_api.live_key) and a payment card in Lob first.' });
       if (!live && !pub.test_ready) return J(400, { error: 'no_test_key' });
       const city = to.address_city.replace(/\b\w/g, c => c.toUpperCase());
-      const merge = { city, near_city: city, installer_line: 'Was your system installed by SunPower in 2017? If they no longer service it, we do.', name_suffix: b.audience === 'winback' ? ', ' + to.name.split(' ')[0] : '' };
+      const merge = { city, near_city: city, installer_line: 'Was your system installed by SunPower in 2017? If they no longer service it, we do.', name_suffix: b.audience === 'winback' ? ', ' + to.name.split(' ')[0] : '', sdcp_line: M.sdcpLine(to.address_zip) };
       const camp = (await M.rest('mail_campaigns', { method: 'POST', headers: M.sh({ Prefer: 'return=representation' }),
         body: JSON.stringify({ name: 'Sample to self — ' + M.AUDIENCES[b.audience], audience: b.audience, size: '4x6', status: 'sending', approved_by: String(b.by || '').slice(0, 40), approved_at: new Date().toISOString(), params: { sample: true, live }, piece_count: 1, est_cost: live ? pub.price_4x6 : 0 }) }))[0];
       await M.rest('mail_pieces', { method: 'POST', headers: M.sh({ Prefer: 'return=minimal' }), body: JSON.stringify({ campaign_id: camp.id, customer_id: null, to_address: to, merge }) });
