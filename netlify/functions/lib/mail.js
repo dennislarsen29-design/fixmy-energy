@@ -27,14 +27,53 @@ const AUDIENCES = {
 };
 // Strict SDCP member ZIPs (copy of portal.html SDCP_ZIPS; boundary-straddling ZIPs deliberately excluded).
 const SDCP_ZIPS = new Set('92037,92101,92102,92103,92104,92105,92106,92107,92108,92109,92110,92111,92113,92114,92115,92116,92117,92118,92119,92120,92121,92122,92123,92124,92126,92127,92128,92129,92130,92131,92132,92134,92135,92136,92139,92140,92145,92147,92154,92161,92173,91910,91911,91912,91913,91914,91915,92007,92024,91932,91941,91942,91943,91944,91950,91901,91902,91905,91906,91916,91917,91931,91934,91935,91948,91962,91963,91977,91978,91980,92003,92004,92028,92036,92040,92059,92060,92061,92065,92066,92070,92082,92086'.split(','));
-// Card numbers (per Dennis 2026-12-02): SDCP up to $6,750 = two Powerwall 3s at the standard ~$250/kWh rate
-// (2 x $3,375); shown only in strict SDCP ZIPs. LTO up to $5,060 = ~23% lease-to-own discount on a typical battery.
-// Utah (per Dennis 2026-12-02): Rocky Mountain Power Wattsmart battery incentive, up to $2,000. Same LTO line.
-const isUtah = (zip, state) => String(state || '').toUpperCase() === 'UT' || /^84\d{3}/.test(String(zip || ''));
-const sdcpLine = (zip, state) => SDCP_ZIPS.has(String(zip || '').slice(0, 5)) ? '<b>Up to $6,750</b> in San Diego Community Power battery incentives, if you qualify'
-  : isUtah(zip, state) ? '<b>Up to $2,000</b> in Rocky Mountain Power Wattsmart battery incentives, if you qualify' : 'Local battery incentives, where available';
+// ---------- local details by address (per Dennis 2026-12-02: "a formula, based on campaign and automated on address") ----------
+// ONE table. First region whose test matches the address wins. Each region gives the incentive line, the evening-power
+// line and the fine print the battery cards print. Only figures Dennis has confirmed carry a dollar amount:
+//   SDCP up to $6,750 = two Powerwall 3s at the standard ~$250/kWh (2 x $3,375), strict SDCP ZIPs only.
+//   Utah: Rocky Mountain Power Wattsmart battery incentive, up to $2,000.
+// Everywhere else says "where available" with no number. To change an amount or add a region without a code change,
+// put a partial override in app_config 'mail_regions' ({"ut":{"incentive":"..."}}); see regionFor().
+// LTO line (same everywhere): up to $5,060 = ~23% lease-to-own discount on a typical battery.
+const CA_PEAK = 'Use stored solar 4–9 pm instead of buying power at the day\'s highest price';
+const REGIONS = [
+  { id: 'sdcp', label: 'San Diego Community Power', test: (z) => SDCP_ZIPS.has(z),
+    incentive: '<b>Up to $6,750</b> in San Diego Community Power battery incentives, if you qualify', peak: CA_PEAK,
+    fine: 'SDCP amounts are set by SDCP, can change and need approval; $6,750 = two Powerwall 3s at the standard rate.' },
+  { id: 'ca_sdge', label: 'SDG&E area', test: (z) => /^9(19|2[01])\d\d$/.test(z),
+    incentive: 'California battery incentives, where you qualify', peak: CA_PEAK, fine: 'Incentives vary by area and need approval.' },
+  { id: 'ca', label: 'California', test: (z, st) => st === 'CA' || /^9[0-5]\d\d\d$|^96[01]\d\d$/.test(z),
+    incentive: 'California battery incentives, where you qualify', peak: CA_PEAK, fine: 'Incentives vary by utility and need approval.' },
+  { id: 'ut', label: 'Utah (Rocky Mountain Power)', test: (z, st) => st === 'UT' || /^84\d\d\d$/.test(z),
+    incentive: '<b>Up to $2,000</b> in Rocky Mountain Power Wattsmart battery incentives, if you qualify',
+    peak: 'Use your own stored solar at night instead of sending it to the grid for a low credit',
+    fine: 'Wattsmart incentives are set by Rocky Mountain Power, can change and need program approval.' },
+  { id: 'nv', label: 'Nevada', test: (z, st) => st === 'NV' || /^89\d\d\d$/.test(z),
+    incentive: 'Local battery incentives, where available', peak: 'Use stored solar in the evening instead of buying it back from the grid', fine: 'Incentives vary by area and need approval.' },
+  { id: 'other', label: 'Other area', test: () => true,
+    incentive: 'Local battery incentives, where available', peak: 'Use stored solar in the evening instead of buying it back from the grid', fine: 'Incentives vary by area and need approval.' }
+];
+const LTO_FINE = 'Lease-to-own savings depend on system price and approval.';
+function regionFor(zip, state, overrides) {
+  const z = String(zip || '').slice(0, 5), st = String(state || '').toUpperCase();
+  const r = REGIONS.find(x => x.test(z, st)) || REGIONS[REGIONS.length - 1];
+  const o = (overrides && overrides[r.id]) || {};
+  return Object.assign({}, r, o, { test: undefined });
+}
+// Merge fields a card needs from the address. Only battery campaigns print incentives/peak lines.
+const LOCAL_AUDIENCES = ['battery_neighbors', 'sunrun', 'winback'];
+function localMerge(audience, to, overrides) {
+  if (LOCAL_AUDIENCES.indexOf(audience) < 0) return {};
+  const r = regionFor(to && to.address_zip, to && to.address_state, overrides);
+  return { sdcp_line: r.incentive, peak_line: r.peak, fine_line: (r.fine ? r.fine + ' ' : '') + LTO_FINE };
+}
+async function regionOverrides() {
+  try { const rows = await rest('app_config?key=eq.mail_regions&select=value'); return (rows[0] && rows[0].value) || {}; } catch (e) { return {}; }
+}
+// Back-compat wrappers
+const sdcpLine = (zip, state) => regionFor(zip, state).incentive;
+const fineLine = (zip, state) => { const r = regionFor(zip, state); return (r.fine ? r.fine + ' ' : '') + LTO_FINE; };
 const NUM_FINE = '{{fine_line}}';
-const fineLine = (zip, state) => (SDCP_ZIPS.has(String(zip || '').slice(0, 5)) ? 'SDCP amounts are set by SDCP, can change and need approval; $6,750 = two Powerwall 3s at the standard rate. ' : isUtah(zip, state) ? 'Wattsmart incentives are set by Rocky Mountain Power, can change and need program approval. ' : 'Incentives vary by area and need approval. ') + 'Lease-to-own savings depend on system price and approval.';
 const PHONE = '(619) 777-6527';
 
 async function rest(path, opts) {
@@ -126,6 +165,7 @@ const SEL = 'id,mail_optout,first_name,last_name,title_owner,address,lat,lng,lea
 async function buildAudience(audience, params, s) {
   params = params || {};
   const ex = {}; const bump = k => { ex[k] = (ex[k] || 0) + 1; };
+  const regOv = await regionOverrides();
   const radius = Math.min(Math.max(Number(params.radius_miles) || 0.5, 0.1), 3);
   const maxPieces = Math.min(Math.max(Number(params.max_pieces) || 500, 1), 6000);
   let rows;
@@ -184,7 +224,7 @@ async function buildAudience(audience, params, s) {
       merge.installer_line = ins ? ('Was your system installed by ' + titleCase(ins).replace(/\bSunpower\b/, 'SunPower') + (c.install_year ? ' in ' + c.install_year : '') + '? If they no longer service it, we do.') : 'Many solar installers have closed and left homeowners with no one to call.';
     }
     if (nearby) merge.near_city = titleCase((parseAddress(near.address) || to).address_city);
-    if (['battery_neighbors', 'sunrun', 'winback'].indexOf(audience) > -1) { merge.sdcp_line = sdcpLine(to.address_zip, to.address_state); merge.fine_line = fineLine(to.address_zip, to.address_state); }
+    Object.assign(merge, localMerge(audience, to, regOv));
     const name = cardName(c);
     merge.name_suffix = (audience === 'winback' && c.first_name) ? ', ' + titleCase(c.first_name) : '';
     to.name = name.slice(0, 40);
@@ -198,16 +238,16 @@ async function buildAudience(audience, params, s) {
 // ---------- card artwork (Lob HTML, merge variables in {{ }}) ----------
 const COPY = {
   blackbox: { head: 'Is anyone still looking after your solar?', sub: '{{installer_line}}', back: 'We fix and service solar systems from any installer, including companies that have gone out of business: inverters, error codes, warranty claims and batteries. It starts with a free solar evaluation.' },
-  sunrun: { head: 'Have a Sunrun or Vivint system?', sub: 'Still paying for power in the evening?', back: 'Ask us how a home battery fits with the solar you already have, any installer, starting with a free evaluation:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>Use stored solar 4–9 pm instead of buying power at the day\'s highest price</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
+  sunrun: { head: 'Have a Sunrun or Vivint system?', sub: 'Still paying for power in the evening?', back: 'Ask us how a home battery fits with the solar you already have, any installer, starting with a free evaluation:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>{{peak_line}}</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
   neighbors: { head: 'We\'re working on a solar system in {{near_city}}', sub: 'While we\'re in the neighborhood, we\'d be glad to check yours.', back: 'Free solar evaluation for neighbors, any installer: is your system making the power it should? Repairs, warranty claims and battery add-ons.' },
   battery_neighbors: { head: 'Your neighbor in {{near_city}} just added a home battery', sub: 'Here\'s why more homes near you are adding one.', back: '<ul style="margin:0 0 0 .14in;padding:0">' +
     '<li>Keep the lights on in outages</li>' +
-    '<li>Store solar by day and run your home on it 4–9 pm, instead of buying power at the day\'s highest price</li>' +
+    '<li>{{peak_line}}</li>' +
     '<li>Get paid to share power in grid emergencies (virtual power plants)</li>' +
     '<li>{{sdcp_line}}</li>' +
     '<li><b>Up to $5,060 off</b> with lease-to-own</li></ul>' +
     '<div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
-  winback: { head: 'Ready for backup power{{name_suffix}}?', sub: 'You trusted us with your solar check-up.', back: 'A home battery keeps the lights on in an outage and works with your solar:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>Use stored solar 4–9 pm instead of buying power at the day\'s highest price</li><li>Get paid to share power in grid emergencies</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' }
+  winback: { head: 'Ready for backup power{{name_suffix}}?', sub: 'You trusted us with your solar check-up.', back: 'A home battery keeps the lights on in an outage and works with your solar:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>{{peak_line}}</li><li>Get paid to share power in grid emergencies</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' }
 };
 function bookUrl(campaignId) {
   return 'https://fixmy.energy/book?utm_source=directmail&utm_medium=postcard&utm_campaign=mail-' + String(campaignId).slice(0, 8);
@@ -333,4 +373,4 @@ async function sendCampaign(campaignId, opts) {
   return { sent, failed, mode, urls };
 }
 
-module.exports = { fineLine, useByLabel, addrKey, sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
+module.exports = { REGIONS, regionFor, localMerge, regionOverrides, fineLine, useByLabel, addrKey, sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
