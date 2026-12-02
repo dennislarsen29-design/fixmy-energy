@@ -1073,18 +1073,22 @@ footer { background: #111; padding: 56px 48px 32px; }
     try { _ghlInboundId = sessionStorage.getItem('ghlInboundId') || null; } catch (e) {}
 
     function _ghlInboundPost(body) {
-      if (_ghlInboundId) body.customerId = _ghlInboundId;
-      return fetch('/.netlify/functions/ghl-inbound', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      }).then(function(r){ return r.json(); }).then(function(d){
-        if (d && d.id && !_ghlInboundId) {
-          _ghlInboundId = d.id;
-          try { sessionStorage.setItem('ghlInboundId', d.id); } catch (e) {}
-        }
-        return d;
-      }).catch(function(e){ console.warn('Portal sync failed:', e); });
+      // One call at a time, so a later call always knows the row the earlier one made
+      // (two calls racing each created a lead — Kelsey Burchard, 2026-12-02).
+      window._ghlInboundChain = (window._ghlInboundChain || Promise.resolve()).then(function(){
+        if (_ghlInboundId) body.customerId = _ghlInboundId;
+        return fetch('/.netlify/functions/ghl-inbound', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }).then(function(r){ return r.json(); }).then(function(d){
+          if (d && d.id && d.id !== _ghlInboundId) {
+            _ghlInboundId = d.id;
+            try { sessionStorage.setItem('ghlInboundId', d.id); } catch (e) {}
+          }
+          return d;
+        }).catch(function(e){ console.warn('Portal sync failed:', e); });
+      });
+      return window._ghlInboundChain;
     }
 
     async function upsertToPortal(data) {

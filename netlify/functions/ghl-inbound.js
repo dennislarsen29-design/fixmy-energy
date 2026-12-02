@@ -301,6 +301,11 @@ exports.handler = async function(event) {
     const rows = JSON.parse(resultBody);
     if (Array.isArray(rows) && rows[0] && rows[0].id) resultId = rows[0].id;
   } catch (e) { /* not JSON (e.g. return=minimal path) — resultId stays whatever existingId was */ }
+  // Two calls from one visit can race and both insert (Kelsey Burchard, 2026-12-02).
+  // Fold a fresh insert into the same person's lead from the last 30 minutes.
+  if (!existingId && resultId) {
+    try { resultId = await require('./lib/lead-dedupe').mergeRecent(resultId); } catch (e) {}
+  }
 
   // ── Absorb orphan partials ─────────────────────────────────────────────────
   // A mid-typed partial ("3335 Laurashawn", no phone/email) never equals the

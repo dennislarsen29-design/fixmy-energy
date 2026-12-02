@@ -296,6 +296,8 @@ exports.handler = async function(event) {
         }),
       });
       try { const cj = await createdResp.json(); if (Array.isArray(cj) && cj[0] && cj[0].id) existingId = cj[0].id; } catch (e) {}
+      // A lead for this person may have been created a moment ago by the same visit.
+      if (existingId) { try { existingId = await require('./lib/lead-dedupe').mergeRecent(existingId); } catch (e) {} }
     }
   } catch(e) {
     console.warn('Supabase upsert failed:', e.message);
