@@ -15,7 +15,10 @@ const TEMPLATE = 'blog/nem-3-solar-export-credits.html';
 const SAFE_LABELS = ['Solar Array', 'Roof Photo', 'Inverter Photo', 'Battery Placement Wall Photo', 'Panel Placard', 'MSP Sticker Photo', 'Serial Number'];
 const SITE_IMAGES = [
   { url: SITE + '/assets/hero.jpg', label: 'Homepage hero (rooftop solar)' },
-  { url: SITE + '/assets/cta-band.jpg', label: 'Solar install photo' },
+  { url: SITE + '/assets/library/solar-metal-roof-gable.jpg', label: 'Solar on a metal roof (gable view)' },
+  { url: SITE + '/assets/library/solar-metal-roof-street.jpg', label: 'Solar on a metal roof (street view)' },
+  { url: SITE + '/assets/library/solar-panels-white-house.jpg', label: 'All-black panels on a white house' },
+  { url: SITE + '/assets/library/solar-panels-closeup.jpg', label: 'All-black panels, close-up' },
   { url: SITE + '/assets/powerwall-split.jpg', label: 'Powerwall on a wall' }
 ];
 const CHANNELS = ['gbp', 'facebook', 'instagram', 'nextdoor'];
