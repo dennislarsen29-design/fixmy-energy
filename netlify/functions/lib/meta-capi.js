@@ -55,10 +55,10 @@ async function sendMetaEvent(opts) {
   const payload = {
     data: [{
       event_name: opts.eventName,
-      event_time: Math.floor(Date.now() / 1000),
+      event_time: opts.eventTime ? Math.floor(new Date(opts.eventTime).getTime() / 1000) : Math.floor(Date.now() / 1000),
       event_id: opts.eventId || undefined,
       event_source_url: opts.eventSourceUrl || undefined,
-      action_source: 'website',
+      action_source: opts.actionSource || 'website',
       user_data: user_data,
       custom_data: custom_data,
     }],

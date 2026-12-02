@@ -207,4 +207,4 @@ async function runJobs() {
   await writeKey('google_ads_jobs', Object.assign({}, latest || doc, { jobs: merged, last_run: new Date().toISOString() }));
   return { ran };
 }
-module.exports = { run, runJobs };
+module.exports = { run, runJobs, readCfg, accessToken, pickVersion, readKey, writeKey, search, MCC, DEV_TOKEN };
