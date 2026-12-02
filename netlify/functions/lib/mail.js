@@ -194,16 +194,16 @@ async function buildAudience(audience, params, s) {
 // ---------- card artwork (Lob HTML, merge variables in {{ }}) ----------
 const COPY = {
   blackbox: { head: 'Is anyone still looking after your solar?', sub: '{{installer_line}}', back: 'We fix and service solar systems from any installer, including companies that have gone out of business: inverters, error codes, warranty claims and batteries. It starts with a free solar evaluation.' },
-  sunrun: { head: 'Have a Sunrun or Vivint system?', sub: 'Still paying for power in the evening?', back: 'Ask us how a home battery fits with the solar you already have, any installer, starting with a free evaluation:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>Use stored solar in the evening, when power costs the most</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
+  sunrun: { head: 'Have a Sunrun or Vivint system?', sub: 'Still paying for power in the evening?', back: 'Ask us how a home battery fits with the solar you already have, any installer, starting with a free evaluation:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>Use stored solar 4–9 pm instead of buying power at the day\'s highest price</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
   neighbors: { head: 'We\'re working on a solar system in {{near_city}}', sub: 'While we\'re in the neighborhood, we\'d be glad to check yours.', back: 'Free solar evaluation for neighbors, any installer: is your system making the power it should? Repairs, warranty claims and battery add-ons.' },
   battery_neighbors: { head: 'Your neighbor in {{near_city}} just added a home battery', sub: 'Here\'s why more homes near you are adding one.', back: '<ul style="margin:0 0 0 .14in;padding:0">' +
     '<li>Keep the lights on in outages</li>' +
-    '<li>Use stored solar in the evening, when power costs most (time-of-use)</li>' +
+    '<li>Store solar by day and run your home on it 4–9 pm, instead of buying power at the day\'s highest price</li>' +
     '<li>Get paid to share power in grid emergencies (virtual power plants)</li>' +
     '<li>{{sdcp_line}}</li>' +
     '<li><b>Up to $5,060 off</b> with lease-to-own</li></ul>' +
     '<div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
-  winback: { head: 'Ready for backup power{{name_suffix}}?', sub: 'You trusted us with your solar check-up.', back: 'A home battery keeps the lights on during an outage and works with the solar you already have:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>Get paid to share power during grid emergencies</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' }
+  winback: { head: 'Ready for backup power{{name_suffix}}?', sub: 'You trusted us with your solar check-up.', back: 'A home battery keeps the lights on in an outage and works with your solar:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>Use stored solar 4–9 pm instead of buying power at the day\'s highest price</li><li>Get paid to share power in grid emergencies</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' }
 };
 function bookUrl(campaignId) {
   return 'https://fixmy.energy/book?utm_source=directmail&utm_medium=postcard&utm_campaign=mail-' + String(campaignId).slice(0, 8);
