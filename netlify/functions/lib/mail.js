@@ -203,12 +203,12 @@ function frontHtml(aud, img) {
   return '<html><head><meta charset="UTF-8"><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet"><style>' +
     '*{margin:0;padding:0;box-sizing:border-box}body{width:6.25in;height:4.25in;background:#1B1B1B;color:#fff;font-family:Inter,Arial,sans-serif;position:relative}' +
     '.safe{position:absolute;top:.3in;left:.35in;right:.35in;bottom:.3in}' +
-    '.logo{height:.42in}.txt{width:' + (img ? '3.05in' : '5.3in') + '}.h{font-family:"Playfair Display",Georgia,serif;font-size:' + (img ? '21pt' : '27pt') + ';line-height:1.12;margin-top:.3in}' +
+    '.logo{height:.55in}.txt{width:' + (img ? '3.05in' : '5.3in') + '}.h{font-family:"Playfair Display",Georgia,serif;font-size:' + (img ? '21pt' : '27pt') + ';line-height:1.12;margin-top:.3in}' +
     '.s{font-size:' + (img ? '10.5pt' : '12pt') + ';color:#d9d9d9;margin-top:.16in;line-height:1.35}' +
     '.ph{position:absolute;top:0;right:0;width:2.25in}.ph img{width:2.25in;height:2.6in;object-fit:cover;border-radius:.12in;border:2px solid #8DC63F;display:block}' +
     '.cap{font-size:7pt;color:#bbb;margin-top:.05in;text-align:center}' +
     '.bar{position:absolute;bottom:0;left:0;right:0;height:.12in;background:#8DC63F}.pill{position:absolute;bottom:.05in;left:0;font-size:10pt;font-weight:600}.pill b{color:#8DC63F}' +
-    '</style></head><body><div class="safe"><div class="txt"><img class="logo" src="https://fixmy.energy/assets/brand/logo-light-transparent.png" onerror="this.style.display=\'none\'">' +
+    '</style></head><body><div class="safe"><div class="txt"><img class="logo" src="https://fixmy.energy/assets/brand/logo-light-transparent-hd.png" onerror="this.style.display=\'none\'">' +
     '<div class="h">' + c.head + '</div><div class="s">' + c.sub + '</div></div>' + photo + '<div class="pill">Free solar check · <b>fixmy.energy</b></div></div><div class="bar"></div></body></html>';
 }
 function backHtml(aud, campaignId) {
