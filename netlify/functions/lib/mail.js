@@ -77,6 +77,8 @@ function parseAddress(raw) {
   return { address_line1: line1.slice(0, 64), address_city: city.slice(0, 200), address_state: st.toUpperCase(), address_zip: zip };
 }
 const addrKey = a => (a.address_line1 + '|' + a.address_zip).toUpperCase().replace(/[^A-Z0-9|]/g, '');
+// Short opt-out code printed on each card (no 0/O/1/I so it's easy to type).
+function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += A[require('crypto').randomInt(A.length)]; return c; }
 const titleCase = s => String(s || '').toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
 function miles(a, b, c, d) {
   const R = 3958.8, r = x => x * Math.PI / 180;
@@ -111,7 +113,7 @@ function cardName(c) {
   return first ? first + ' ' + surname : surname + ' Household';
 }
 
-const SEL = 'id,first_name,last_name,title_owner,address,lat,lng,lead_source,black_box,sold_type,dnc,disposition_exit,archived,partial_capture,original_installer,install_year,install_date,install_completed_at,step,solar_status';
+const SEL = 'id,mail_optout,first_name,last_name,title_owner,address,lat,lng,lead_source,black_box,sold_type,dnc,disposition_exit,archived,partial_capture,original_installer,install_year,install_date,install_completed_at,step,solar_status';
 
 // Returns { pieces:[{customer_id,to_address,merge}], excluded:{reason:n}, total }
 async function buildAudience(audience, params, s) {
@@ -132,6 +134,8 @@ async function buildAudience(audience, params, s) {
   const since = new Date(Date.now() - (s.cooldown_days || 60) * 864e5).toISOString();
   (await pageAll('mail_pieces?select=id,customer_id&status=eq.sent&mode=eq.live&sent_at=gte.' + since)).forEach(p => p.customer_id && recent.add(p.customer_id));
 
+  const optAddr = new Set();
+  (await pageAll('mail_optouts?select=addr_key')).forEach(o => optAddr.add(o.addr_key));
   let anchors = [];
   const nearby = audience === 'neighbors' || audience === 'battery_neighbors';
   if (nearby) {
@@ -154,6 +158,7 @@ async function buildAudience(audience, params, s) {
     if (c.partial_capture) { bump('partial capture'); continue; }
     if (audience !== 'winback' && (c.sold_type || paid.has(c.id))) { bump('already a customer'); continue; }
     if (audience === 'winback' && (c.sold_type !== 'diagnostic')) { bump('not a diagnostic customer'); continue; }
+    if (c.mail_optout) { bump('asked for no mail'); continue; }
     if (recent.has(c.id)) { bump('mailed recently'); continue; }
     let near = null;
     if (nearby) {
@@ -164,6 +169,7 @@ async function buildAudience(audience, params, s) {
     const to = parseAddress(c.address);
     if (!to) { bump('address not mailable'); continue; }
     const k = addrKey(to); if (seen.has(k)) { bump('duplicate address'); continue; }
+    if (optAddr.has(k)) { bump('asked for no mail'); continue; }
     seen.add(k);
     const merge = { city: titleCase(to.address_city) };
     if (audience === 'blackbox') {
@@ -238,15 +244,25 @@ function backHtml(aud, campaignId) {
     '.f{font-size:6pt;color:#666;margin-top:.08in}' +
     '</style></head><body><div class="top">' + c.back + '</div><div class="l"><div class="k">Book your free evaluation</div>' +
     '<div class="row"><img class="qr" src="' + qr + '"><div class="u">Scan, or visit<br><b>fixmy.energy/book</b><br>or call<br><b>' + PHONE + '</b></div></div>' +
-    '<div class="f">Solar Review · Don\'t want mail from us? Email info@fixmy.energy</div></div></body></html>';
+    '<div class="f">Solar Review · Stop these mailings: fixmy.energy/nomail · code <b>{{optout_code}}</b></div></div></body></html>';
 }
 
+async function ensureCode(piece) {
+  if (piece.code) return piece.code;
+  for (let i = 0; i < 5; i++) {
+    const code = newCode();
+    try { await rest('mail_pieces?id=eq.' + piece.id, { method: 'PATCH', headers: sh({ Prefer: 'return=minimal' }), body: JSON.stringify({ code }) }); piece.code = code; return code; }
+    catch (e) { if (!/duplicate|23505|409/.test(String(e.message))) throw e; }
+  }
+  throw new Error('could not make an opt-out code');
+}
 async function lobPost(key, piece, camp) {
+  await ensureCode(piece);
   const body = {
     description: (camp.name || 'mail').slice(0, 255),
     to: piece.to_address, size: camp.size || '4x6', use_type: 'marketing',
     front: frontHtml(camp.audience, await houseImage(piece.to_address)), back: backHtml(camp.audience, camp.id),
-    merge_variables: piece.merge || {},
+    merge_variables: Object.assign({}, piece.merge || {}, { optout_code: piece.code }),
     metadata: { campaign: String(camp.id).slice(0, 36), piece: String(piece.id).slice(0, 36) }
   };
   const r = await fetch('https://api.lob.com/v1/postcards', {
@@ -300,4 +316,4 @@ async function sendCampaign(campaignId, opts) {
   return { sent, failed, mode, urls };
 }
 
-module.exports = { sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
+module.exports = { addrKey, sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
