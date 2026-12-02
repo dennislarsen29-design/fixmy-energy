@@ -208,7 +208,7 @@ function frontHtml(aud, img) {
     '.ph{position:absolute;top:0;right:0;width:2.25in}.ph img{width:2.25in;height:2.6in;object-fit:cover;border-radius:.12in;border:2px solid #8DC63F;display:block}' +
     '.cap{font-size:7pt;color:#bbb;margin-top:.05in;text-align:center}' +
     '.bar{position:absolute;bottom:0;left:0;right:0;height:.12in;background:#8DC63F}.pill{position:absolute;bottom:.05in;left:0;font-size:10pt;font-weight:600}.pill b{color:#8DC63F}' +
-    '</style></head><body><div class="safe"><div class="txt"><img class="logo" src="https://fixmy.energy/assets/brand/logo-dark-transparent.png" onerror="this.style.display=\'none\'">' +
+    '</style></head><body><div class="safe"><div class="txt"><img class="logo" src="https://fixmy.energy/assets/brand/logo-light-transparent.png" onerror="this.style.display=\'none\'">' +
     '<div class="h">' + c.head + '</div><div class="s">' + c.sub + '</div></div>' + photo + '<div class="pill">Free solar check · <b>fixmy.energy</b></div></div><div class="bar"></div></body></html>';
 }
 function backHtml(aud, campaignId) {
