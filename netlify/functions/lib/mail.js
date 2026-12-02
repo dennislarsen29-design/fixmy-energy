@@ -185,16 +185,31 @@ const COPY = {
 function bookUrl(campaignId) {
   return 'https://fixmy.energy/book?utm_source=directmail&utm_medium=postcard&utm_campaign=mail-' + String(campaignId).slice(0, 8);
 }
-function frontHtml(aud) {
+// Photo of the home (per Dennis 2026-12-02): Google Street View when Google has outdoor imagery there,
+// otherwise a satellite image of the roof. Same public Maps key portal.html already ships.
+const MAPS_KEY = process.env.GOOGLE_MAPS_KEY || 'AIzaSyBedpPe3461c1mYiD8yxjDMkYvrJ4MQQpc';
+async function houseImage(to) {
+  if (!to || !to.address_line1) return null;
+  const loc = encodeURIComponent(to.address_line1 + ', ' + to.address_city + ', ' + to.address_state + ' ' + to.address_zip);
+  try {
+    const m = await (await fetch('https://maps.googleapis.com/maps/api/streetview/metadata?source=outdoor&location=' + loc + '&key=' + MAPS_KEY)).json();
+    if (m && m.status === 'OK') return { kind: 'street', url: 'https://maps.googleapis.com/maps/api/streetview?size=640x520&fov=70&source=outdoor&location=' + loc + '&key=' + MAPS_KEY };
+  } catch (e) {}
+  return { kind: 'roof', url: 'https://maps.googleapis.com/maps/api/staticmap?center=' + loc + '&zoom=20&size=640x520&scale=2&maptype=satellite&markers=color:red%7C' + loc + '&key=' + MAPS_KEY };
+}
+function frontHtml(aud, img) {
   const c = COPY[aud];
+  const photo = img ? '<div class="ph"><img src="' + img.url + '"><div class="cap">' + (img.kind === 'street' ? 'Your home' : 'Your roof') + ' · Imagery ©Google</div></div>' : '';
   return '<html><head><meta charset="UTF-8"><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet"><style>' +
     '*{margin:0;padding:0;box-sizing:border-box}body{width:6.25in;height:4.25in;background:#1B1B1B;color:#fff;font-family:Inter,Arial,sans-serif;position:relative}' +
     '.safe{position:absolute;top:.3in;left:.35in;right:.35in;bottom:.3in}' +
-    '.logo{height:.42in}.h{font-family:"Playfair Display",Georgia,serif;font-size:27pt;line-height:1.1;margin-top:.35in;max-width:5.3in}' +
-    '.s{font-size:12pt;color:#d9d9d9;margin-top:.18in;max-width:5.2in;line-height:1.35}' +
-    '.bar{position:absolute;bottom:0;left:0;right:0;height:.12in;background:#8DC63F}.pill{position:absolute;bottom:.05in;right:0;font-size:10pt;font-weight:600}.pill b{color:#8DC63F}' +
-    '</style></head><body><div class="safe"><img class="logo" src="https://fixmy.energy/assets/brand/logo-dark-transparent.png" onerror="this.style.display=\'none\'">' +
-    '<div class="h">' + c.head + '</div><div class="s">' + c.sub + '</div><div class="pill">Free solar check · <b>fixmy.energy</b></div></div><div class="bar"></div></body></html>';
+    '.logo{height:.42in}.txt{width:' + (img ? '3.05in' : '5.3in') + '}.h{font-family:"Playfair Display",Georgia,serif;font-size:' + (img ? '21pt' : '27pt') + ';line-height:1.12;margin-top:.3in}' +
+    '.s{font-size:' + (img ? '10.5pt' : '12pt') + ';color:#d9d9d9;margin-top:.16in;line-height:1.35}' +
+    '.ph{position:absolute;top:0;right:0;width:2.25in}.ph img{width:2.25in;height:2.6in;object-fit:cover;border-radius:.12in;border:2px solid #8DC63F;display:block}' +
+    '.cap{font-size:7pt;color:#bbb;margin-top:.05in;text-align:center}' +
+    '.bar{position:absolute;bottom:0;left:0;right:0;height:.12in;background:#8DC63F}.pill{position:absolute;bottom:.05in;left:0;font-size:10pt;font-weight:600}.pill b{color:#8DC63F}' +
+    '</style></head><body><div class="safe"><div class="txt"><img class="logo" src="https://fixmy.energy/assets/brand/logo-dark-transparent.png" onerror="this.style.display=\'none\'">' +
+    '<div class="h">' + c.head + '</div><div class="s">' + c.sub + '</div></div>' + photo + '<div class="pill">Free solar check · <b>fixmy.energy</b></div></div><div class="bar"></div></body></html>';
 }
 function backHtml(aud, campaignId) {
   const c = COPY[aud]; const url = bookUrl(campaignId);
@@ -214,7 +229,7 @@ async function lobPost(key, piece, camp) {
   const body = {
     description: (camp.name || 'mail').slice(0, 255),
     to: piece.to_address, size: camp.size || '4x6', use_type: 'marketing',
-    front: frontHtml(camp.audience), back: backHtml(camp.audience, camp.id),
+    front: frontHtml(camp.audience, await houseImage(piece.to_address)), back: backHtml(camp.audience, camp.id),
     merge_variables: piece.merge || {},
     metadata: { campaign: String(camp.id).slice(0, 36), piece: String(piece.id).slice(0, 36) }
   };
@@ -269,4 +284,4 @@ async function sendCampaign(campaignId, opts) {
   return { sent, failed, mode, urls };
 }
 
-module.exports = { AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
+module.exports = { houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
