@@ -30,7 +30,8 @@ const SDCP_ZIPS = new Set('92037,92101,92102,92103,92104,92105,92106,92107,92108
 // Card numbers (per Dennis 2026-12-02): SDCP up to $6,750 = two Powerwall 3s at the standard ~$250/kWh rate
 // (2 x $3,375); shown only in strict SDCP ZIPs. LTO up to $5,060 = ~23% lease-to-own discount on a typical battery.
 const sdcpLine = zip => SDCP_ZIPS.has(String(zip || '').slice(0, 5)) ? '<b>Up to $6,750</b> in San Diego Community Power battery incentives, if you qualify' : 'Local battery incentives, where available';
-const NUM_FINE = 'SDCP amounts are set by SDCP, can change and need approval; $6,750 = two Powerwall 3s at the standard rate. Lease-to-own savings depend on system price and approval.';
+const NUM_FINE = '{{fine_line}}';
+const fineLine = zip => (SDCP_ZIPS.has(String(zip || '').slice(0, 5)) ? 'SDCP amounts are set by SDCP, can change and need approval; $6,750 = two Powerwall 3s at the standard rate. ' : 'Incentives vary by area and need approval. ') + 'Lease-to-own savings depend on system price and approval.';
 const PHONE = '(619) 777-6527';
 
 async function rest(path, opts) {
@@ -180,7 +181,7 @@ async function buildAudience(audience, params, s) {
       merge.installer_line = ins ? ('Was your system installed by ' + titleCase(ins).replace(/\bSunpower\b/, 'SunPower') + (c.install_year ? ' in ' + c.install_year : '') + '? If they no longer service it, we do.') : 'Many solar installers have closed and left homeowners with no one to call.';
     }
     if (nearby) merge.near_city = titleCase((parseAddress(near.address) || to).address_city);
-    if (['battery_neighbors', 'sunrun', 'winback'].indexOf(audience) > -1) merge.sdcp_line = sdcpLine(to.address_zip);
+    if (['battery_neighbors', 'sunrun', 'winback'].indexOf(audience) > -1) { merge.sdcp_line = sdcpLine(to.address_zip); merge.fine_line = fineLine(to.address_zip); }
     const name = cardName(c);
     merge.name_suffix = (audience === 'winback' && c.first_name) ? ', ' + titleCase(c.first_name) : '';
     to.name = name.slice(0, 40);
@@ -329,4 +330,4 @@ async function sendCampaign(campaignId, opts) {
   return { sent, failed, mode, urls };
 }
 
-module.exports = { useByLabel, addrKey, sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
+module.exports = { fineLine, useByLabel, addrKey, sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
