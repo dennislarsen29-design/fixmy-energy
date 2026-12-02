@@ -27,7 +27,10 @@ const AUDIENCES = {
 };
 // Strict SDCP member ZIPs (copy of portal.html SDCP_ZIPS; boundary-straddling ZIPs deliberately excluded).
 const SDCP_ZIPS = new Set('92037,92101,92102,92103,92104,92105,92106,92107,92108,92109,92110,92111,92113,92114,92115,92116,92117,92118,92119,92120,92121,92122,92123,92124,92126,92127,92128,92129,92130,92131,92132,92134,92135,92136,92139,92140,92145,92147,92154,92161,92173,91910,91911,91912,91913,91914,91915,92007,92024,91932,91941,91942,91943,91944,91950,91901,91902,91905,91906,91916,91917,91931,91934,91935,91948,91962,91963,91977,91978,91980,92003,92004,92028,92036,92040,92059,92060,92061,92065,92066,92070,92082,92086'.split(','));
-const sdcpLine = zip => SDCP_ZIPS.has(String(zip || '').slice(0, 5)) ? 'San Diego Community Power battery incentives, if you qualify' : 'Local battery incentives, where available';
+// Card numbers (per Dennis 2026-12-02): SDCP up to $6,750 = two Powerwall 3s at the standard ~$250/kWh rate
+// (2 x $3,375); shown only in strict SDCP ZIPs. LTO up to $5,060 = ~23% lease-to-own discount on a typical battery.
+const sdcpLine = zip => SDCP_ZIPS.has(String(zip || '').slice(0, 5)) ? '<b>Up to $6,750</b> in San Diego Community Power battery incentives, if you qualify' : 'Local battery incentives, where available';
+const NUM_FINE = 'SDCP amounts are set by SDCP, can change and need approval; $6,750 = two Powerwall 3s at the standard rate. Lease-to-own savings depend on system price and approval.';
 const PHONE = '(619) 777-6527';
 
 async function rest(path, opts) {
@@ -177,7 +180,7 @@ async function buildAudience(audience, params, s) {
       merge.installer_line = ins ? ('Was your system installed by ' + titleCase(ins).replace(/\bSunpower\b/, 'SunPower') + (c.install_year ? ' in ' + c.install_year : '') + '? If they no longer service it, we do.') : 'Many solar installers have closed and left homeowners with no one to call.';
     }
     if (nearby) merge.near_city = titleCase((parseAddress(near.address) || to).address_city);
-    if (audience === 'battery_neighbors') merge.sdcp_line = sdcpLine(to.address_zip);
+    if (['battery_neighbors', 'sunrun', 'winback'].indexOf(audience) > -1) merge.sdcp_line = sdcpLine(to.address_zip);
     const name = cardName(c);
     merge.name_suffix = (audience === 'winback' && c.first_name) ? ', ' + titleCase(c.first_name) : '';
     to.name = name.slice(0, 40);
@@ -191,16 +194,16 @@ async function buildAudience(audience, params, s) {
 // ---------- card artwork (Lob HTML, merge variables in {{ }}) ----------
 const COPY = {
   blackbox: { head: 'Is anyone still looking after your solar?', sub: '{{installer_line}}', back: 'We fix and service solar systems from any installer, including companies that have gone out of business: inverters, error codes, warranty claims and batteries. It starts with a free solar evaluation.' },
-  sunrun: { head: 'Have a Sunrun or Vivint system?', sub: 'Still paying for power in the evening?', back: 'Ask us how a home battery fits with the solar you already have. We service systems from any installer. It starts with a free evaluation, with no commitment.' },
+  sunrun: { head: 'Have a Sunrun or Vivint system?', sub: 'Still paying for power in the evening?', back: 'Ask us how a home battery fits with the solar you already have, any installer, starting with a free evaluation:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>Use stored solar in the evening, when power costs the most</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
   neighbors: { head: 'We\'re working on a solar system in {{near_city}}', sub: 'While we\'re in the neighborhood, we\'d be glad to check yours.', back: 'Free solar evaluation for neighbors, any installer: is your system making the power it should? Repairs, warranty claims and battery add-ons.' },
   battery_neighbors: { head: 'Your neighbor in {{near_city}} just added a home battery', sub: 'Here\'s why more homes near you are adding one.', back: '<ul style="margin:0 0 0 .14in;padding:0">' +
-    '<li>Keep the lights on during outages</li>' +
-    '<li>Use stored solar in the evening, when power costs the most (time-of-use)</li>' +
-    '<li>Get paid to share power during grid emergencies (virtual power plant programs)</li>' +
+    '<li>Keep the lights on in outages</li>' +
+    '<li>Use stored solar in the evening, when power costs most (time-of-use)</li>' +
+    '<li>Get paid to share power in grid emergencies (virtual power plants)</li>' +
     '<li>{{sdcp_line}}</li>' +
-    '<li>Lease-to-own options with an up-front discount</li></ul>' +
-    '<div style="font-size:7pt;color:#666;margin-top:.04in">Programs, incentives and eligibility vary. Your free evaluation shows what you qualify for.</div>' },
-  winback: { head: 'Ready for backup power{{name_suffix}}?', sub: 'You trusted us with your solar check-up.', back: 'A home battery keeps the lights on during an outage and works with the solar you already have. Ask us about adding one to your system.' }
+    '<li><b>Up to $5,060 off</b> with lease-to-own</li></ul>' +
+    '<div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
+  winback: { head: 'Ready for backup power{{name_suffix}}?', sub: 'You trusted us with your solar check-up.', back: 'A home battery keeps the lights on during an outage and works with the solar you already have:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>Get paid to share power during grid emergencies</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' }
 };
 function bookUrl(campaignId) {
   return 'https://fixmy.energy/book?utm_source=directmail&utm_medium=postcard&utm_campaign=mail-' + String(campaignId).slice(0, 8);
