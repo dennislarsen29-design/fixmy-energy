@@ -2703,10 +2703,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       // Google ads scoreboard (2026-12-01): leads from paid Google clicks + revenue, matched to GA4 cost per campaign.
       wrap('google ad leads', c.from('customers').select('id,first_name,last_name,created_at,utm_campaign,utm_medium,gclid,gbraid,wbraid,arrival_window,sold_type,br_revenue,br_redline,archived,partial_capture').or('gclid.not.is.null,gbraid.not.is.null,wbraid.not.is.null,and(utm_source.eq.google,utm_medium.eq.cpc)').gte('created_at', '2026-04-01').limit(1000)),
       wrap('google ad cost', c.from('pipeline_state').select('value,updated_at').eq('key', 'google_ads_cost').limit(1)),
-      wrap('revenue by customer', c.from('payments').select('customer_id,amount').eq('category', 'revenue').gte('created_at', '2026-04-01').limit(5000))
+      wrap('revenue by customer', c.from('payments').select('customer_id,amount').eq('category', 'revenue').gte('created_at', '2026-04-01').limit(5000)),
+      // AI search (2026-12-02): leads that came from ChatGPT / Perplexity / Gemini / Copilot / Claude, plus the weekly visibility check + IndexNow status.
+      wrap('ai search leads', c.from('customers').select('id,first_name,last_name,created_at,utm_source,utm_medium,landing_page,arrival_window,sold_type,br_revenue,br_redline,archived,partial_capture').or('utm_medium.eq.ai,utm_source.ilike.%chatgpt%,utm_source.ilike.%perplexity%,utm_source.ilike.%gemini%,utm_source.ilike.%copilot%,utm_source.ilike.%openai%,landing_page.ilike.%chatgpt%,landing_page.ilike.%perplexity%').order('created_at', { ascending: false }).limit(500)),
+      wrap('ai search state', c.from('pipeline_state').select('key,value,updated_at').in('key', ['ai_visibility', 'indexnow_status']).limit(5))
     ]);
     if (res[0].ok && res[10].ok) res[0].data = (res[0].data || []).concat((res[10].data || []).map(function(x){ return { amount: x.amount, created_at: x.paid_at || x.sold_at || x.created_at }; }).filter(function(x){ return new Date(x.created_at) >= prevStart; }));
-    var D = { now: now, pay: res[0], comm: res[1], shifts: res[2], agents: res[3], sys: res[4], seo: res[5], apps: res[6], seoq: res[7], road: res[8], meta: res[9], metaUnk: res[11], gads: res[12], gadsCost: res[13], gadsPay: res[14], monthStart: monthStart, prevStart: prevStart, prevCut: prevCut, refreshed: new Date() };
+    var D = { now: now, pay: res[0], comm: res[1], shifts: res[2], agents: res[3], sys: res[4], seo: res[5], apps: res[6], seoq: res[7], road: res[8], meta: res[9], metaUnk: res[11], gads: res[12], gadsCost: res[13], gadsPay: res[14], ai: res[15], aiState: res[16], monthStart: monthStart, prevStart: prevStart, prevCut: prevCut, refreshed: new Date() };
     // Earned dates need the per-job commission caches (same ones payroll uses).
     var commIds = {}; (D.comm.data || []).forEach(function(x){ commIds[x.customer_id] = x.line; });
     var ptoIds = (adminCustomers || []).filter(function(x){ return x.lead_category === 'new_solar' && x.sold_type && x.install_completed_at && !x.ns_pto_at && x.solar_status !== 'ns_pto'; }).map(function(x){ return x.id; });
@@ -3057,6 +3060,36 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     h += '<div class="sun-why" style="margin-top:6px">' + (why ? why + ' ' : '') + 'A lead is tied to a campaign only when its link carried the campaign id (account Final URL suffix, set Dec 2026). Earlier leads show as &ldquo;campaign not recorded&rdquo;. Calls straight to the phone number and people who booked later without clicking are not in these counts.</div></section>';
     return h;
   }
+  // AI search panel (2026-12-02, per Dennis): leads that came from AI assistants + the weekly visibility check + Bing/IndexNow.
+  function _sunAiSearchHtml(D) {
+    var head = '<section class="sun-panel" aria-label="AI search"><div class="sun-ph"><h2>' + _sunIco('spark') + 'AI search</h2><span class="sun-note">ChatGPT, Perplexity, Gemini, Copilot</span></div>';
+    if (!D.ai || !D.ai.ok) return head + '<div class="sun-empty">Unknown: AI-search leads could not be loaded.</div></section>';
+    var st = {}; ((D.aiState && D.aiState.ok && D.aiState.data) || []).forEach(function(r){ var v = r.value; try { v = typeof v === 'string' ? JSON.parse(v) : v; } catch (e) {} st[r.key] = v; });
+    var leads = (D.ai.data || []).filter(function(r){ return !r.archived && !r.partial_capture && !/^test/i.test(r.first_name || ''); });
+    var src = function(r){ var t = ((r.utm_source || '') + ' ' + (r.landing_page || '')).toLowerCase(); return /perplexity/.test(t) ? 'Perplexity' : /gemini/.test(t) ? 'Gemini' : /copilot/.test(t) ? 'Copilot' : /claude/.test(t) ? 'Claude' : 'ChatGPT'; };
+    var by = {}; leads.forEach(function(r){ by[src(r)] = (by[src(r)] || 0) + 1; });
+    var booked = leads.filter(function(r){ return r.arrival_window; }).length, sold = leads.filter(function(r){ return r.sold_type; });
+    var d30 = Date.now() - 30 * 86400000, r30 = leads.filter(function(r){ return new Date(r.created_at).getTime() >= d30; }).length;
+    var runs = (st.ai_visibility && st.ai_visibility.runs) || [], run = runs[runs.length - 1], prev = runs[runs.length - 2];
+    var found = run ? run.results.filter(function(r){ return r.we_appear; }).length : null, pf = prev ? prev.results.filter(function(r){ return r.we_appear; }).length : null;
+    var h = head + '<div class="sun-metrics">'
+      + _sunMetric('ai_leads', 'Leads from AI', leads.length.toLocaleString(), r30 + ' in the last 30 days' + (leads.length ? ' · ' + Object.keys(by).map(function(k){ return k + ' ' + by[k]; }).join(', ') : ''), '<b>Definition:</b> leads whose first visit came from an AI assistant (the link was tagged chatgpt.com etc., or the browser said it came from one).<br><b>Limit:</b> someone who read an AI answer and then typed our address or searched Google is not counted.')
+      + _sunMetric('ai_booked', 'Booked', booked.toLocaleString(), leads.length ? Math.round(booked / leads.length * 100) + '% of AI leads' : 'no AI leads yet', '<b>Definition:</b> AI leads with an appointment on the calendar.')
+      + _sunMetric('ai_sold', 'Sold', sold.length.toLocaleString(), sold.length ? sold.map(function(r){ return ((r.first_name || '') + ' ' + (r.last_name || '')).trim(); }).join(', ') : 'none yet', '<b>Definition:</b> AI leads that became a job.')
+      + _sunMetric('ai_vis', 'Questions we show up for', found == null ? 'Not checked yet' : found + ' of ' + run.results.length, run ? 'checked ' + new Date(run.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + (pf != null ? ' · last week ' + pf : '') : 'first check runs Wednesday', '<b>Definition:</b> homeowner questions where fixmy.energy or Solar Review came up in a web search, checked weekly.<br><b>Limit:</b> uses web search as a stand-in for ChatGPT/Perplexity answers. It shows the pages AI assistants read, not their exact answer.', found == null)
+      + '</div>';
+    if (run) {
+      h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="text-align:left;color:var(--mu)"><th style="padding:4px 6px">Question</th><th>Us</th><th>Who comes up first</th></tr>';
+      run.results.forEach(function(r){
+        h += '<tr style="border-top:1px solid var(--line,#ddd)"><td style="padding:5px 6px">' + _sunEsc(r.query) + '</td><td>' + (r.we_appear ? '<b style="color:#5a8f1f">' + (r.position ? '#' + r.position : 'found') + '</b>' : '<span style="color:#b25">not found</span>') + '</td><td>' + _sunEsc((r.top || []).slice(0, 3).map(function(t){ return t.name || t.domain; }).join(', ')) + '</td></tr>';
+      });
+      h += '</table></div>';
+    }
+    var ix = st.indexnow_status;
+    h += '<div class="sun-row"><span class="sun-dot ' + (ix ? (ix.ok ? 'sun-d-ok' : 'sun-d-amb') : 'sun-d-unk') + '"></span><div class="b"><strong>' + (!ix ? 'Bing page alerts: not sent yet' : ix.ok ? 'Bing page alerts working' : 'Bing page alerts failed') + '</strong><span>' + (!ix ? 'Runs every morning after deploy. It tells Bing (which ChatGPT search uses) about new and changed pages.' : ix.ok ? (ix.sent ? ix.sent + ' changed page(s) sent ' : 'No changed pages ') + new Date(ix.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' (' + ix.total + ' pages in the sitemap).' : _sunEsc(ix.error || ('HTTP ' + ix.http + ' ' + (ix.detail || '')))) + '</span></div></div>';
+    h += '<div class="sun-why" style="margin-top:6px">Questions we don\'t show up for are queued as answer-page drafts in Agents &rarr; Content. Nothing goes live until you approve it. Edit the question list in pipeline_state &ldquo;ai_visibility_queries&rdquo;.</div></section>';
+    return h;
+  }
   function _sunMetaHtml(D) {
     var head = '<section class="sun-panel" aria-label="Meta ads"><div class="sun-ph"><h2>' + _sunIco('spark') + 'Meta ads</h2><span class="sun-note">leads tied to Facebook / Instagram clicks</span></div>';
     if (!D.meta || !D.meta.ok) return head + '<div class="sun-empty">Unknown: Meta-attributed leads could not be loaded.</div></section>';
@@ -3196,6 +3229,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     h += _sunOnboardSopHtml();
     h += _sunSeoHtml(D);
     h += _sunGoogleAdsHtml(D);
+    h += _sunAiSearchHtml(D);
     h += _sunMetaHtml(D);
     h += window._sunStackHtml();
     // agent issues + health

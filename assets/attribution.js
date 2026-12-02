@@ -21,7 +21,7 @@
       else if (/(^|\.)bing\.com$|duckduckgo\.com$|yahoo\.com$/.test(host)) inf = [host.split('.')[0], 'organic'];
       else if (/facebook\.com$|fb\.com$|instagram\.com$|l\.facebook\.com$|lm\.facebook\.com$/.test(host)) inf = [/instagram/.test(host) ? 'instagram' : 'facebook', 'social'];
       else if (/nextdoor\.com$|reddit\.com$|youtube\.com$|tiktok\.com$|linkedin\.com$/.test(host)) inf = [host.split('.')[0], 'social'];
-      else if (/chatgpt\.com$|perplexity\.ai$|claude\.ai$|gemini\.google\.com$/.test(host)) inf = [host.split('.')[0], 'ai'];
+      else if (/chatgpt\.com$|chat\.openai\.com$|perplexity\.ai$|claude\.ai$|gemini\.google\.com$|copilot\.microsoft\.com$|you\.com$/.test(host)) inf = [host.split('.')[0], 'ai'];
       else inf = [host, 'referral'];
       if (!hasTag && inf) { cur.utm_source = inf[0]; cur.utm_medium = inf[1]; cur.inferred = '1'; }
     }

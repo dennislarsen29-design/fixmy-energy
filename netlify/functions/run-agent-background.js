@@ -15,6 +15,7 @@ const AGENTS = {
   coaching:  require('./coaching-agent'),
   pr:        require('./pr-research-agent'),
   content:   require('./content-agent'),
+  ai:        require('./ai-visibility-agent'),
 };
 
 exports.handler = async function(event) {

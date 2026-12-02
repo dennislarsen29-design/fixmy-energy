@@ -181,9 +181,10 @@ exports.handler = async function() {
         '\n\nThese results are fed into next week\'s recommendations automatically.', action_url: null }, key); } catch (e) {}
   }
   const _hist = await loop.history(key);
+  const _ai = await require('./lib/ai-visibility').summaryText(key);
   const messages = [{
     role: 'user',
-    content: _fb.text + _hist + 'Run your weekly SEO analysis. Today is ' + today + '. Gather data with get_seo_metrics (90 days), get_top_queries, and get_lead_outcomes, then write your recommendations.'
+    content: _fb.text + _hist + _ai + 'Run your weekly SEO analysis. Today is ' + today + '. Gather data with get_seo_metrics (90 days), get_top_queries, and get_lead_outcomes, then write your recommendations.'
   }];
 
   try {
