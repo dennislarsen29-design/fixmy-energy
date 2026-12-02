@@ -9711,6 +9711,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         '<div id="seoPulse"></div>'+
         '<div id="contentPanel"></div>'+
         '<div id="prPanel"></div>'+
+        '<div id="mailPanel"></div>'+
         // Inbox
         '<div id="agentsContainer"><p style="color:#888;padding:20px 0;">Loading agent reports...</p></div>'+
       '</div>';
@@ -9719,7 +9720,99 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     loadSEOPulse();
     loadContentPanel();
     loadPrPanel();
+    loadMailPanel();
   }
+
+  // ── Direct Mail (Agents tab) — 2026-12-02, Lob, test mode first ─────────────────
+  // Build an audience from our records, preview it, make a campaign, get Lob proofs (test key: nothing prints),
+  // then send. A real send needs app_config lob_api.live_enabled + a live key + a budget cap + the "live" tick.
+  var _ml = { st: null, err: '', aud: 'blackbox', radius: 0.5, max: 300, size: '4x6', preview: null, busy: '' };
+  function _mlApi(body) {
+    return fetch('/.netlify/functions/mail-api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok || j.error) throw new Error(j.message || j.error || ('HTTP ' + r.status)); return j; }); });
+  }
+  function _mlWho() { try { return (window.currentUser && (currentUser.name || currentUser.email)) || 'admin'; } catch (e) { return 'admin'; } }
+  window.loadMailPanel = async function () {
+    var host = document.getElementById('mailPanel'); if (!host) return;
+    try { _ml.st = await _mlApi({ action: 'status' }); _ml.err = ''; }
+    catch (e) { _ml.st = null; _ml.err = /mail_campaigns|relation|does not exist/i.test(e.message || '') ? 'setup' : (e.message || 'Could not load'); }
+    _mlRender();
+  };
+  function _mlRender() {
+    var host = document.getElementById('mailPanel'); if (!host) return;
+    var box = 'background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:16px;margin-bottom:16px;';
+    var B = window._pvBtn;
+    var h = '<div style="' + box + '"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' +
+      '<div style="font-weight:800;font-size:0.95rem;">📬 Direct Mail <span style="font-size:0.7rem;color:#888;font-weight:600;">via Lob</span></div>' + B('Refresh', 'loadMailPanel()', '#888') + '</div>';
+    if (!_ml.st) { host.innerHTML = h + '<div style="color:#ef4444;font-size:0.8rem;">' + esc(_ml.err === 'setup' ? 'Mail tables are missing.' : _ml.err) + '</div></div>'; return; }
+    var S = _ml.st.settings;
+    h += '<div style="font-size:0.75rem;margin-bottom:12px;padding:8px 10px;border-radius:10px;background:' + (S.live_enabled ? 'rgba(239,68,68,0.12)' : 'rgba(141,198,63,0.10)') + ';">' +
+      (S.test_ready ? '✓ Lob test key saved' : '⚠ No Lob test key yet (Supabase app_config <b>lob_api</b>)') + ' · ' +
+      (S.live_enabled ? '<b style="color:#ef4444;">LIVE mail is ON — live sends print and cost money</b>' : 'Live mail is off: every send is a free test, nothing prints') +
+      ' · $' + S.price_4x6.toFixed(3) + ' per 4x6 card when live</div>';
+    var aud = _ml.st.audiences, opts = '';
+    Object.keys(aud).forEach(function (k) { opts += '<option value="' + k + '"' + (k === _ml.aud ? ' selected' : '') + '>' + esc(aud[k]) + '</option>'; });
+    var inp = 'background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.15);border-radius:8px;color:inherit;padding:6px 8px;font-size:0.8rem;';
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">' +
+      '<label style="font-size:0.7rem;color:#888;">Audience<br><select style="' + inp + 'width:auto;" onchange="_ml.aud=this.value;_ml.preview=null;_mlRender()">' + opts + '</select></label>' +
+      (_ml.aud === 'neighbors' ? '<label style="font-size:0.7rem;color:#888;">Miles from install<br><input type="number" step="0.1" min="0.1" max="3" value="' + _ml.radius + '" style="' + inp + 'width:80px;" onchange="_ml.radius=+this.value;_ml.preview=null"></label>' : '') +
+      '<label style="font-size:0.7rem;color:#888;">Max cards<br><input type="number" min="1" max="6000" value="' + _ml.max + '" style="' + inp + 'width:90px;" onchange="_ml.max=+this.value;_ml.preview=null"></label>' +
+      B(_ml.busy === 'preview' ? 'Counting…' : 'Preview list', '_mlPreview()', '#8DC63F') + '</div>';
+    if (_ml.preview) {
+      var P = _ml.preview, ex = Object.keys(P.excluded || {}).map(function (k) { return esc(k) + ': ' + P.excluded[k]; }).join(' · ');
+      h += '<div style="font-size:0.8rem;margin-bottom:10px;"><b>' + P.count + ' cards</b> · about <b>$' + P.est_cost.toFixed(2) + '</b> if sent live (' + P.scanned + ' records checked)<div style="font-size:0.7rem;color:#888;margin-top:4px;">Left out — ' + (ex || 'none') + '</div>' +
+        '<div style="font-size:0.7rem;color:#aaa;margin-top:6px;">' + (P.sample || []).map(function (x) { return esc(x.name + ' · ' + x.line1 + ', ' + x.city) + (x.merge && x.merge.installer_line ? ' — <i>' + esc(x.merge.installer_line) + '</i>' : ''); }).join('<br>') + '</div>' +
+        (P.count ? '<div style="margin-top:8px;">' + B(_ml.busy === 'create' ? 'Saving…' : 'Save as campaign', '_mlCreate()', '#8DC63F') + '</div>' : '') + '</div>';
+    }
+    var cs = _ml.st.campaigns || [];
+    h += '<div style="font-size:0.72rem;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:0.05em;margin:12px 0 6px;">Campaigns</div>';
+    if (!cs.length) h += '<div style="font-size:0.78rem;color:#888;">None yet.</div>';
+    cs.forEach(function (c) {
+      var pc = c.pieces || {}, pr = (c.results && c.results.proofs) || [];
+      h += '<div style="border-top:1px solid rgba(255,255,255,0.06);padding:8px 0;font-size:0.78rem;">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><b>' + esc(c.name) + '</b><span style="color:#888;">' + esc(c.status) + (c.mode ? ' · ' + esc(c.mode) : '') + '</span></div>' +
+        '<div style="color:#aaa;">' + c.piece_count + ' cards · est. $' + Number(c.est_cost || 0).toFixed(2) + ' · sent ' + (pc.sent || 0) + (pc.failed ? ' · failed ' + pc.failed : '') +
+        ' · <b>' + c.leads + '</b> leads · ' + c.booked + ' booked · ' + c.sold + ' sold <span style="color:#666;">(' + esc(c.tag) + ')</span></div>' +
+        (pr.length ? '<div style="margin-top:4px;">' + pr.map(function (x, i) { return x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener" style="color:#8DC63F;margin-right:10px;">Proof ' + (i + 1) + ' (' + esc(x.to || '') + ')</a>' : '<span style="color:#ef4444;margin-right:10px;">Proof ' + (i + 1) + ': ' + esc(x.error || 'no file yet') + '</span>'; }).join('') + '</div>' : '') +
+        (c.status === 'draft' ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">' + B('Make 3 test proofs', "_mlProof('" + c.id + "')", '#3b82f6') + B('Test-send all (free)', "_mlSend('" + c.id + "',false)", '#888') +
+          (S.live_enabled ? B('Send LIVE', "_mlSend('" + c.id + "',true)", '#ef4444') : '') + B('Cancel', "_mlCancel('" + c.id + "')", '#888') + '</div>' : '') + '</div>';
+    });
+    host.innerHTML = h + '</div>';
+  }
+  window._mlPreview = async function () {
+    _ml.busy = 'preview'; _mlRender();
+    try { _ml.preview = await _mlApi({ action: 'preview', audience: _ml.aud, params: { radius_miles: _ml.radius, max_pieces: _ml.max, size: _ml.size } }); }
+    catch (e) { alert('Could not build the list: ' + e.message); }
+    _ml.busy = ''; _mlRender();
+  };
+  window._mlCreate = async function () {
+    var name = prompt('Campaign name', (_ml.st.audiences[_ml.aud] || 'Mail') + ' — ' + new Date().toLocaleDateString()); if (name === null) return;
+    _ml.busy = 'create'; _mlRender();
+    try { await _mlApi({ action: 'create', name: name, audience: _ml.aud, by: _mlWho(), params: { radius_miles: _ml.radius, max_pieces: _ml.max, size: _ml.size } }); _ml.preview = null; }
+    catch (e) { alert('Could not save the campaign: ' + e.message); }
+    _ml.busy = ''; loadMailPanel();
+  };
+  window._mlProof = async function (id) {
+    try { await _mlApi({ action: 'proof', campaign_id: id }); alert('Proofs made in Lob test mode (nothing printed). Open them under the campaign. Lob can take a minute to finish the PDF.'); }
+    catch (e) { alert('Proof failed: ' + e.message); }
+    loadMailPanel();
+  };
+  window._mlSend = async function (id, live) {
+    var body = { action: 'send', campaign_id: id, by: _mlWho(), live: !!live };
+    if (live) {
+      var cap = prompt('LIVE send: these cards will print and you will be charged. Type a budget cap in dollars:'); if (!cap) return;
+      body.max_cost = Number(cap);
+      if (!confirm('Send LIVE with a $' + body.max_cost + ' cap?')) return;
+    } else if (!confirm('Test-send every card in Lob test mode? Nothing prints and nothing is charged.')) return;
+    try { var r = await _mlApi(body); alert((r.mode === 'live' ? 'LIVE send started: ' : 'Test send started: ') + r.queued + ' cards. Refresh in a minute.'); }
+    catch (e) { alert('Send failed: ' + e.message); }
+    loadMailPanel();
+  };
+  window._mlCancel = async function (id) {
+    if (!confirm('Cancel this campaign? Cards not yet sent will not go out.')) return;
+    try { await _mlApi({ action: 'cancel', campaign_id: id }); } catch (e) { alert(e.message); }
+    loadMailPanel();
+  };
 
   // ── Content engine (Agents tab) — 2026-11-23 ─────────────────────────────────
   // Quoya drafts 1 blog + 3 short posts every Monday (content-agent). Dennis edits, picks a photo and taps

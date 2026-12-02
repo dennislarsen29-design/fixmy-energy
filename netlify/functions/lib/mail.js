@@ -140,7 +140,7 @@ async function buildAudience(audience, params, s) {
     const merge = { city: titleCase(to.address_city) };
     if (audience === 'blackbox') {
       const ins = firstInstaller(c.original_installer);
-      merge.installer_line = ins ? ('Your system was installed by ' + ins + (c.install_year ? ' in ' + c.install_year : '') + '. That company is no longer in business.') : 'Many solar installers have closed and left homeowners with no one to call.';
+      merge.installer_line = ins ? ('Was your system installed by ' + titleCase(ins).replace(/\bSunpower\b/, 'SunPower') + (c.install_year ? ' in ' + c.install_year : '') + '? If they no longer service it, we do.') : 'Many solar installers have closed and left homeowners with no one to call.';
     }
     if (audience === 'neighbors') merge.near_city = titleCase((parseAddress(near.address) || to).address_city);
     let name = 'Current Resident';
