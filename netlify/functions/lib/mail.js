@@ -12,8 +12,8 @@
 //   winback   — paid diagnostic customers with no battery/system yet
 // Always excluded: DNC, Dead, archived, partial captures, already-mailed (live) within cooldown, duplicate
 // address, no parseable US address. Prospecting audiences also exclude current customers.
-// Cards are addressed to "Current Resident" (owner names off the county roll must not be displayed);
-// win-back cards may use the customer's own name. Neighbor cards name only the city, never the customer.
+// Cards carry the homeowner's name (skip-traced/real, else county-file owner, else "Current Resident");
+// per Dennis 2026-12-02, accepting the SanGIS display-licence risk. Neighbor cards name only the city, never the customer.
 // Every QR/URL carries utm_campaign=mail-<id8> so bookings tie back to the mailing.
 const SUPA_URL = process.env.SUPABASE_URL || 'https://kbtobyoumvbcxfbugsid.supabase.co';
 const SUPA_KEY = process.env.SUPA_SERVICE_KEY;
@@ -85,7 +85,29 @@ function firstInstaller(s) {
   return v && v.length <= 40 ? v.replace(/\b(Inc|LLC|Corporation|Corp)\.?$/i, '').trim() : '';
 }
 
-const SEL = 'id,first_name,last_name,address,lat,lng,lead_source,black_box,sold_type,dnc,disposition_exit,archived,partial_capture,original_installer,install_year,install_date,install_completed_at,step,solar_status';
+
+// Name for the card (per Dennis 2026-12-02: use names, incl. county-file owners).
+// 1) real/skip-traced first+last  2) county owner "SURNAME FIRST & FIRST2 [TRUST…]" -> "First Surname" or
+// "Surname Household" for trusts  3) companies/unknown -> "Current Resident".
+const COMPANY = /\b(LLC|L L C|INC|CORP|CORPORATION|COMPANY|CO|LP|LTD|PARTNERS|PROPERTIES|INVESTMENTS|HOLDINGS|MANAGEMENT|ENTERPRISES|REALTY|ASSOCIATES|GROUP|DEVELOPMENT|VENTURES|CAPITAL|BANK|CHURCH|CITY OF|COUNTY|ASSOCIATION|APARTMENTS)\b/i;
+function cardName(c) {
+  const fn = String(c.first_name || '').trim(), ln = String(c.last_name || '').trim();
+  if (fn && ln) return titleCase(fn + ' ' + ln);
+  const raw = String(c.title_owner || '').replace(/\s+\d{1,2}-\d{1,2}-(\d{2,4})?\s*$/, '').replace(/\s+(TRS?|TRUSTEES?)\s*$/i, '').trim();
+  if (!raw || COMPANY.test(raw)) return 'Current Resident';
+  const isTrust = /\b(TRUST|REVOCABLE|LIVING|FAMILY)\b/i.test(raw);
+  const toks = raw.replace(/&/g, ' & ').split(/\s+/).filter(Boolean);
+  const surname = titleCase(toks[0] || '');
+  if (!surname || surname.length < 2) return 'Current Resident';
+  if (isTrust) {
+    const first = toks[1] && !/^(&|TRUST|REVOCABLE|LIVING|FAMILY|THE)$/i.test(toks[1]) && toks[1].length > 1 ? titleCase(toks[1]) : '';
+    return first ? first + ' ' + surname : surname + ' Household';
+  }
+  const first = toks[1] && toks[1] !== '&' && toks[1].length > 1 ? titleCase(toks[1]) : '';
+  return first ? first + ' ' + surname : surname + ' Household';
+}
+
+const SEL = 'id,first_name,last_name,title_owner,address,lat,lng,lead_source,black_box,sold_type,dnc,disposition_exit,archived,partial_capture,original_installer,install_year,install_date,install_completed_at,step,solar_status';
 
 // Returns { pieces:[{customer_id,to_address,merge}], excluded:{reason:n}, total }
 async function buildAudience(audience, params, s) {
@@ -143,9 +165,8 @@ async function buildAudience(audience, params, s) {
       merge.installer_line = ins ? ('Was your system installed by ' + titleCase(ins).replace(/\bSunpower\b/, 'SunPower') + (c.install_year ? ' in ' + c.install_year : '') + '? If they no longer service it, we do.') : 'Many solar installers have closed and left homeowners with no one to call.';
     }
     if (audience === 'neighbors') merge.near_city = titleCase((parseAddress(near.address) || to).address_city);
-    let name = 'Current Resident';
-    if (audience === 'winback' && c.first_name) { name = (c.first_name + ' ' + (c.last_name || '')).trim(); merge.name_suffix = ', ' + titleCase(c.first_name); }
-    else merge.name_suffix = '';
+    const name = cardName(c);
+    merge.name_suffix = (audience === 'winback' && c.first_name) ? ', ' + titleCase(c.first_name) : '';
     to.name = name.slice(0, 40);
     pieces.push({ customer_id: c.id, to_address: to, merge });
     if (pieces.length >= maxPieces) { bump('over the piece limit (' + maxPieces + ')'); break; }
