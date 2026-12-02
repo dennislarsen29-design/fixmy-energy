@@ -60,8 +60,8 @@ function regionFor(zip, state, overrides) {
   const o = (overrides && overrides[r.id]) || {};
   return Object.assign({}, r, o, { test: undefined });
 }
-// Merge fields a card needs from the address. Only battery campaigns print incentives/peak lines.
-const LOCAL_AUDIENCES = ['battery_neighbors', 'sunrun', 'winback'];
+// Merge fields a card needs from the address. Every campaign prints the local incentive + LTO lines.
+const LOCAL_AUDIENCES = ['blackbox', 'neighbors', 'battery_neighbors', 'sunrun', 'winback']; // all cards (per Dennis 2026-12-02)
 function localMerge(audience, to, overrides) {
   if (LOCAL_AUDIENCES.indexOf(audience) < 0) return {};
   const r = regionFor(to && to.address_zip, to && to.address_state, overrides);
@@ -237,9 +237,9 @@ async function buildAudience(audience, params, s) {
 
 // ---------- card artwork (Lob HTML, merge variables in {{ }}) ----------
 const COPY = {
-  blackbox: { head: 'Is anyone still looking after your solar?', sub: '{{installer_line}}', back: 'We fix and service solar systems from any installer, including companies that have gone out of business: inverters, error codes, warranty claims and batteries. It starts with a free solar evaluation.' },
+  blackbox: { head: 'Is anyone still looking after your solar?', sub: '{{installer_line}}', back: 'We fix solar from any installer, including companies that have closed: inverters, error codes, warranty claims. Free solar evaluation. Thinking about a battery?<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
   sunrun: { head: 'Have a Sunrun or Vivint system?', sub: 'Still paying for power in the evening?', back: 'Ask us how a home battery fits with the solar you already have, any installer, starting with a free evaluation:<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li><li>{{peak_line}}</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
-  neighbors: { head: 'We\'re working on a solar system in {{near_city}}', sub: 'While we\'re in the neighborhood, we\'d be glad to check yours.', back: 'Free solar evaluation for neighbors, any installer: is your system making the power it should? Repairs, warranty claims and battery add-ons.' },
+  neighbors: { head: 'We\'re working on a solar system in {{near_city}}', sub: 'While we\'re in the neighborhood, we\'d be glad to check yours.', back: 'Free solar evaluation for neighbors, any installer: is your system making the power it should? Repairs, warranty claims and battery add-ons.<ul style="margin:.04in 0 0 .14in;padding:0"><li>{{sdcp_line}}</li><li><b>Up to $5,060 off</b> with lease-to-own</li></ul><div style="font-size:6.5pt;color:#666;margin-top:.04in">' + NUM_FINE + '</div>' },
   battery_neighbors: { head: 'Your neighbor in {{near_city}} just added a home battery', sub: 'Here\'s why more homes near you are adding one.', back: '<ul style="margin:0 0 0 .14in;padding:0">' +
     '<li>Keep the lights on in outages</li>' +
     '<li>{{peak_line}}</li>' +
