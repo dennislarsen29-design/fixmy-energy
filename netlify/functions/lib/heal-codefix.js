@@ -38,11 +38,17 @@ async function draft(p) {
       edits: { type: 'array', items: { type: 'object', properties: { old_string: { type: 'string', description: 'Exact text from the file; must occur exactly once.' }, new_string: { type: 'string' } }, required: ['old_string', 'new_string'] } } }, required: ['can_fix', 'explanation'] } };
   const sys = 'You repair one Netlify function for a solar company. Rules: change as little as possible; never touch secrets, auth, payments math, or delete data; do not add dependencies; keep the code style. If the evidence is an expired credential, empty credit, rate limit, or upstream outage, set can_fix=false. Each old_string must be copied exactly and occur once. Reply only through the tool.';
   const user = 'FILE: ' + path + '\n\nPROBLEM: ' + p.problem + '\nEVIDENCE: ' + JSON.stringify(p.evidence || {}).slice(0, 2500) + '\n\nSOURCE:\n' + src;
-  const ar = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': process.env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 3000, system: sys, tools: [tool], tool_choice: { type: 'tool', name: 'submit_fix' }, messages: [{ role: 'user', content: user }] }) });
-  if (!ar.ok) return { ok: false, error: 'The AI request failed (' + ar.status + ').' };
-  const aj = await ar.json();
-  const tu = (aj.content || []).find(c => c.type === 'tool_use');
+  // Sonnet 5.5 rejects a forced tool_choice (400): ask with "auto" and nudge once if it answered in text.
+  const msgs = [{ role: 'user', content: user + '\n\nAnswer only by calling the submit_fix tool.' }];
+  let tu = null;
+  for (let i = 0; i < 2 && !tu; i++) {
+    const ar = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': process.env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, system: sys, tools: [tool], tool_choice: { type: 'auto' }, messages: msgs }) });
+    if (!ar.ok) return { ok: false, error: 'The AI request failed (' + ar.status + ').' };
+    const aj = await ar.json();
+    tu = (aj.content || []).find(c => c.type === 'tool_use');
+    if (!tu) msgs.push({ role: 'assistant', content: aj.content }, { role: 'user', content: 'Call the submit_fix tool now.' });
+  }
   const out = tu && tu.input;
   if (!out) return { ok: false, error: 'The AI returned no fix.' };
   if (!out.can_fix || !Array.isArray(out.edits) || !out.edits.length) return { ok: false, declined: true, error: 'Not a code bug: ' + (out.explanation || 'no change proposed') };

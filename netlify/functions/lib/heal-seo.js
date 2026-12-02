@@ -9,14 +9,20 @@ const GH = 'https://api.github.com/repos/' + REPO;
 const ghH = () => ({ Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'solar-review-heal', 'Content-Type': 'application/json' });
 const TEMPLATE = 'solar-repair-salt-lake-city-ut.html';
 
+// Sonnet 5.5 rejects a forced tool_choice (400), so ask with "auto" and nudge once if it answered in text.
 async function claudeTool(system, user, tool, maxTokens) {
-  const ar = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': process.env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: maxTokens || 3000, system, tools: [tool], tool_choice: { type: 'tool', name: tool.name }, messages: [{ role: 'user', content: user }] }) });
-  if (!ar.ok) throw new Error('AI request failed (' + ar.status + ')');
-  const aj = await ar.json();
-  const tu = (aj.content || []).find(c => c.type === 'tool_use');
-  if (!tu) throw new Error('AI returned nothing');
-  return tu.input;
+  const call = (messages) => fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': process.env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: Math.max(maxTokens || 3000, 2000), system, tools: [tool], tool_choice: { type: 'auto' }, messages }) });
+  const messages = [{ role: 'user', content: user + '\n\nAnswer only by calling the ' + tool.name + ' tool.' }];
+  for (let i = 0; i < 2; i++) {
+    const ar = await call(messages);
+    if (!ar.ok) throw new Error('AI request failed (' + ar.status + ')');
+    const aj = await ar.json();
+    const tu = (aj.content || []).find(c => c.type === 'tool_use');
+    if (tu) return tu.input;
+    messages.push({ role: 'assistant', content: aj.content }, { role: 'user', content: 'Call the ' + tool.name + ' tool now with your answer.' });
+  }
+  throw new Error('AI returned nothing');
 }
 
 async function auditDraft(p, k) {
