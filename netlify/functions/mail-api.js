@@ -51,6 +51,26 @@ exports.handler = async function (event) {
       return J(200, { ok: true, campaign: camp, excluded: built.excluded });
     }
 
+    if (b.action === 'sample') {
+      // One card to an address Dennis types (himself). Live = real print (~$1) and needs the live key; bulk
+      // live sends stay off until lob_api.live_enabled. Test = proof PDF only.
+      if (!M.AUDIENCES[b.audience]) return J(400, { error: 'bad_audience' });
+      const t = b.to || {};
+      const to = { name: String(t.name || '').slice(0, 40), address_line1: String(t.line1 || '').slice(0, 64), address_city: String(t.city || '').slice(0, 200), address_state: String(t.state || '').toUpperCase().slice(0, 2), address_zip: String(t.zip || '').slice(0, 10) };
+      if (!to.name || !/^\d/.test(to.address_line1) || !to.address_city || !/^[A-Z]{2}$/.test(to.address_state) || !/^\d{5}/.test(to.address_zip)) return J(400, { error: 'bad_address', message: 'Fill in name, street, city, 2-letter state and ZIP.' });
+      const live = b.live === true;
+      if (live && !pub.live_ready) return J(400, { error: 'no_live_key', message: 'Add your Lob live key (lob_api.live_key) and a payment card in Lob first.' });
+      if (!live && !pub.test_ready) return J(400, { error: 'no_test_key' });
+      const city = to.address_city.replace(/\b\w/g, c => c.toUpperCase());
+      const merge = { city, near_city: city, installer_line: 'Was your system installed by SunPower in 2017? If they no longer service it, we do.', name_suffix: b.audience === 'winback' ? ', ' + to.name.split(' ')[0] : '' };
+      const camp = (await M.rest('mail_campaigns', { method: 'POST', headers: M.sh({ Prefer: 'return=representation' }),
+        body: JSON.stringify({ name: 'Sample to self — ' + M.AUDIENCES[b.audience], audience: b.audience, size: '4x6', status: 'sending', approved_by: String(b.by || '').slice(0, 40), approved_at: new Date().toISOString(), params: { sample: true, live }, piece_count: 1, est_cost: live ? pub.price_4x6 : 0 }) }))[0];
+      await M.rest('mail_pieces', { method: 'POST', headers: M.sh({ Prefer: 'return=minimal' }), body: JSON.stringify({ campaign_id: camp.id, customer_id: null, to_address: to, merge }) });
+      const r = await M.sendCampaign(camp.id, { forceLive: live });
+      const pc = (await M.rest('mail_pieces?campaign_id=eq.' + camp.id + '&select=status,lob_url,error'))[0] || {};
+      return J(200, { ok: pc.status === 'sent', mode: r.mode, url: pc.lob_url, error: pc.error });
+    }
+
     const camp = b.campaign_id ? (await M.rest('mail_campaigns?id=eq.' + encodeURIComponent(b.campaign_id) + '&select=*'))[0] : null;
     if (!camp) return J(404, { error: 'not_found' });
 

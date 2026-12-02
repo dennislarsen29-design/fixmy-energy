@@ -234,7 +234,8 @@ async function sendCampaign(campaignId, opts) {
   const s = await settings(); const pub = publicSettings(s);
   const camp = (await rest('mail_campaigns?id=eq.' + campaignId + '&select=*'))[0];
   if (!camp) throw new Error('campaign not found');
-  const live = !opts.proof && pub.live_enabled && !!camp.approved_at && camp.params && camp.params.live === true;
+  const live = !opts.proof && !!camp.approved_at && camp.params && camp.params.live === true &&
+    (pub.live_enabled || (opts.forceLive === true && camp.params.sample === true && camp.piece_count === 1 && pub.live_ready));
   const key = live ? s.live_key : s.test_key;
   if (!key) throw new Error(live ? 'no live Lob key' : 'no test Lob key in app_config lob_api');
   const mode = live ? 'live' : 'test';
