@@ -22,8 +22,14 @@ exports.handler = async function (event) {
       const out = [];
       for (const c of camps) {
         const tag = 'mail-' + String(c.id).slice(0, 8);
-        const leads = await M.rest('customers?select=id,diagnostic_date,arrival_window,sold_type&utm_campaign=eq.' + tag + '&limit=500');
-        const pcs = await M.rest('mail_pieces?select=status&campaign_id=eq.' + c.id + '&limit=6000');
+        const pcs = await M.rest('mail_pieces?select=status,code&campaign_id=eq.' + c.id + '&limit=6000');
+        const byId = {};
+        (await M.rest('customers?select=id,diagnostic_date,arrival_window,sold_type&utm_campaign=eq.' + tag + '&limit=500')).forEach(l => { byId[l.id] = l; });
+        const codes = pcs.map(p => p.code).filter(Boolean);
+        for (let i = 0; i < codes.length; i += 150) {
+          (await M.rest('customers?select=id,diagnostic_date,arrival_window,sold_type&utm_content=in.(' + codes.slice(i, i + 150).join(',') + ')&limit=500')).forEach(l => { byId[l.id] = l; });
+        }
+        const leads = Object.values(byId);
         const cnt = {}; pcs.forEach(p => { cnt[p.status] = (cnt[p.status] || 0) + 1; });
         out.push(Object.assign({}, c, { tag, pieces: cnt, leads: leads.length, booked: leads.filter(l => l.arrival_window || l.diagnostic_date).length, sold: leads.filter(l => l.sold_type).length }));
       }

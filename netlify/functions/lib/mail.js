@@ -231,20 +231,30 @@ function frontHtml(aud, img) {
     '</style></head><body><div class="safe"><div class="txt"><img class="logo" src="https://fixmy.energy/assets/brand/logo-light-transparent-hd.png" onerror="this.style.display=\'none\'">' +
     '<div class="h">' + c.head + '</div><div class="s">' + c.sub + '</div></div>' + photo + '<div class="pill">Free solar check · <b>fixmy.energy</b></div></div><div class="bar"></div></body></html>';
 }
-function backHtml(aud, campaignId) {
-  const c = COPY[aud]; const url = bookUrl(campaignId);
+// One code per card, two jobs (per Dennis 2026-12-02): priority booking at fixmy.energy/c/<code> (QR carries it
+// too; /c/<code> redirects to /book with utm_content=<code>, so each booking ties to the exact home) and the
+// do-not-mail opt-out at fixmy.energy/nomail. "Use by" = 30 days after the card is sent. Priority = booked within
+// 48 hours (true today); nothing else is promised.
+function useByLabel(d) { return new Date(d.getTime() + 30 * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Los_Angeles' }); }
+function backHtml(aud, campaignId, code, sentAt) {
+  const c = COPY[aud]; code = code || 'XXXXXX';
+  const url = 'https://fixmy.energy/c/' + code;
   const qr = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=0&data=' + encodeURIComponent(url);
+  const useBy = useByLabel(sentAt || new Date());
   // Lob keeps the lower-right ~3.3in x 2.4in (0.275in from right, 0.25in from bottom) for the address + postage,
   // so the message runs full width across the top and the booking box stays in the lower-left 2.3in.
-  return '<html><head><meta charset="UTF-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet"><style>' +
+  return '<html><head><meta charset="UTF-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet"><style>' +
     '*{margin:0;padding:0;box-sizing:border-box}body{width:6.25in;height:4.25in;background:#F3ECE2;color:#1B1B1B;font-family:Inter,Arial,sans-serif;position:relative}' +
-    '.top{position:absolute;top:.28in;left:.3in;right:.3in;height:1.3in;font-size:9.5pt;line-height:1.38;overflow:hidden}.top ul{columns:2;column-gap:.25in}.top li{break-inside:avoid;margin-bottom:.03in}' +
-    '.l{position:absolute;left:.3in;bottom:.25in;width:2.3in}.k{font-weight:700;font-size:10.5pt;margin-bottom:.06in}' +
-    '.row{display:flex;gap:.1in;align-items:center}.qr{width:.85in;height:.85in;flex:none}.u{font-size:8pt;line-height:1.35}.u b{font-size:9pt}' +
-    '.f{font-size:6pt;color:#666;margin-top:.08in}' +
-    '</style></head><body><div class="top">' + c.back + '</div><div class="l"><div class="k">Book your free evaluation</div>' +
-    '<div class="row"><img class="qr" src="' + qr + '"><div class="u">Scan, or visit<br><b>fixmy.energy/book</b><br>or call<br><b>' + PHONE + '</b></div></div>' +
-    '<div class="f">Solar Review · Stop these mailings: fixmy.energy/nomail · code <b>{{optout_code}}</b></div></div></body></html>';
+    '.top{position:absolute;top:.26in;left:.3in;right:.3in;height:1.34in;font-size:9.5pt;line-height:1.36;overflow:hidden}.top ul{columns:2;column-gap:.25in}.top li{break-inside:avoid;margin-bottom:.03in}' +
+    '.l{position:absolute;left:.3in;bottom:.25in;width:2.3in}' +
+    '.code{background:#1B1B1B;color:#fff;border-radius:.08in;padding:.06in .1in;margin-bottom:.07in}.code .t{font-size:6.5pt;letter-spacing:.08em;text-transform:uppercase;color:#8DC63F;font-weight:700}' +
+    '.code .v{font-size:17pt;font-weight:800;letter-spacing:.12em;line-height:1.1}.code .d{font-size:6.5pt;color:#ccc}' +
+    '.row{display:flex;gap:.09in;align-items:center}.qr{width:.75in;height:.75in;flex:none}.u{font-size:7.5pt;line-height:1.3}.u b{font-size:8.5pt}' +
+    '.f{font-size:6pt;color:#555;margin-top:.06in;line-height:1.3}' +
+    '</style></head><body><div class="top">' + c.back + '</div><div class="l">' +
+    '<div class="code"><div class="t">Your priority code</div><div class="v">' + code + '</div><div class="d">Booked within 48 hours · use by ' + useBy + '</div></div>' +
+    '<div class="row"><img class="qr" src="' + qr + '"><div class="u">Scan, or go to<br><b>fixmy.energy/c/' + code + '</b><br>or call <b>' + PHONE + '</b></div></div>' +
+    '<div class="f">No more mail? Enter the same code at fixmy.energy/nomail</div></div></body></html>';
 }
 
 async function ensureCode(piece) {
@@ -261,8 +271,8 @@ async function lobPost(key, piece, camp) {
   const body = {
     description: (camp.name || 'mail').slice(0, 255),
     to: piece.to_address, size: camp.size || '4x6', use_type: 'marketing',
-    front: frontHtml(camp.audience, await houseImage(piece.to_address)), back: backHtml(camp.audience, camp.id),
-    merge_variables: Object.assign({}, piece.merge || {}, { optout_code: piece.code }),
+    front: frontHtml(camp.audience, await houseImage(piece.to_address)), back: backHtml(camp.audience, camp.id, piece.code, new Date()),
+    merge_variables: Object.assign({}, piece.merge || {}),
     metadata: { campaign: String(camp.id).slice(0, 36), piece: String(piece.id).slice(0, 36) }
   };
   const r = await fetch('https://api.lob.com/v1/postcards', {
@@ -316,4 +326,4 @@ async function sendCampaign(campaignId, opts) {
   return { sent, failed, mode, urls };
 }
 
-module.exports = { addrKey, sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
+module.exports = { useByLabel, addrKey, sdcpLine, houseImage, AUDIENCES, settings, publicSettings, buildAudience, sendCampaign, parseAddress, bookUrl, frontHtml, backHtml, rest, sh, pageAll };
