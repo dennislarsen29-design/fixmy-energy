@@ -20,9 +20,18 @@ async function rest(path) {
   return r.json();
 }
 async function build() {
-  const rows = await rest('customers?select=id,email,phone,sold_type,dnc,disposition_exit&limit=20000');
+  // Ask only for the rows that matter: the database returns at most 1,000 per request and
+  // the customers table holds ~43k (mostly Black Box), so an unfiltered read misses most buyers.
+  const SEL = 'id,email,phone,sold_type,dnc,disposition_exit';
   const paidIds = new Set();
-  (await rest('payments?select=customer_id&category=eq.revenue&limit=20000')).forEach(p => p.customer_id && paidIds.add(p.customer_id));
+  (await rest('payments?select=customer_id&category=eq.revenue&customer_id=not.is.null&order=id.asc&limit=1000')).forEach(p => paidIds.add(p.customer_id));
+  const byId = {};
+  (await rest('customers?select=' + SEL + '&sold_type=not.is.null&order=id.asc&limit=1000')).forEach(c => { byId[c.id] = c; });
+  const need = [...paidIds].filter(id => !byId[id]);
+  for (let i = 0; i < need.length; i += 150) {
+    (await rest('customers?select=' + SEL + '&id=in.(' + need.slice(i, i + 150).join(',') + ')')).forEach(c => { byId[c.id] = c; });
+  }
+  const rows = Object.values(byId);
   const people = c => ({ email: goodEmail(c.email), phone: e164(c.phone) });
   const paid = [], upsell = [];
   rows.forEach(c => {

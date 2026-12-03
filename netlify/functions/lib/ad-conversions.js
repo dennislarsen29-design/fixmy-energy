@@ -49,7 +49,10 @@ const EVAL_DONE_AX = ['ns_welcome_scheduled','ns_welcome_rescheduled','ns_welcom
 async function collect() {
   const since = new Date(Date.now() - 95 * DAY).toISOString();
   const cols = 'id,first_name,last_name,email,phone,created_at,gclid,gbraid,wbraid,fbclid,utm_source,landing_page,lead_source,lead_category,step,solar_status,sold_type,sold_at,diagnostic_date,br_revenue,br_redline,ns_base_ppw,ns_redline_ppw,ns_dc_bonus_ppw,system_size,archived,dnc,disposition_exit';
-  const leads = await rest('customers?select=' + cols + '&created_at=gte.' + since + '&or=(archived.is.null,archived.eq.false)&limit=2000');
+  // Only leads that came from an ad or the website (the database returns at most 1,000 rows
+  // per request, and the last 95 days hold ~22k Black Box rows that never qualify).
+  const tagged = 'or(gclid.not.is.null,gbraid.not.is.null,wbraid.not.is.null,fbclid.not.is.null,utm_source.not.is.null,landing_page.not.is.null,lead_source.eq.inbound_web)';
+  const leads = await rest('customers?select=' + cols + '&created_at=gte.' + since + '&and=(or(archived.is.null,archived.eq.false),' + tagged + ')&order=created_at.desc&limit=1000');
   const ids = leads.map(c => c.id);
   const rev = {}, held = {};
   for (let i = 0; i < ids.length; i += 150) {
