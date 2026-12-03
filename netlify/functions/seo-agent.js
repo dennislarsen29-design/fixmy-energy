@@ -112,7 +112,10 @@ async function runTool(name, input, key) {
     }
     case 'get_lead_outcomes': {
       const since = new Date(); since.setUTCDate(since.getUTCDate() - 30);
-      const rows = await supaGet('/customers?select=lead_source,utm_source,sold_type,partial_capture&created_at=gte.' + since.toISOString() + '&limit=2000', key);
+      // Live leads only: Black Box / permit-list rows are prospecting data, not leads (they
+      // used to swamp this tally as "orphaned_list / no-utm"), and PostgREST caps a read at 1,000 rows.
+      const rows = await supaGet('/customers?select=lead_source,utm_source,sold_type,partial_capture&created_at=gte.' + since.toISOString() +
+        '&and=(or(black_box.is.null,black_box.eq.false),or(archived.is.null,archived.eq.false),or(lead_source.is.null,lead_source.neq.orphaned_list))&limit=1000', key);
       const agg = {};
       rows.forEach(r => {
         const k = (r.lead_source || 'unknown') + ' / ' + (r.utm_source || 'no-utm');
@@ -149,12 +152,14 @@ async function runTool(name, input, key) {
   }
 }
 
-const SYSTEM = `You are the SEO analyst for Solar Review (domain fixmy.energy), a San Diego solar repair / diagnostics / battery retrofit company.
+const SYSTEM = `You are the SEO analyst for Solar Review (domain fixmy.energy), a solar repair / diagnostics / battery retrofit / new-solar company.
 
 Context you must factor in:
-- July 2026: organic traffic previously dropped. Search Console showed NO manual actions and NO security issues — the drop was algorithmic. On 2026-07-04 the likely causes were removed from the live site: a hidden off-screen keyword block, unverifiable aggregateRating schema, 814KB page weight (now ~131KB HTML), and a sitemap/robots.txt were added. Recovery is expected to be gradual as Google recrawls.
-- Site structure: one main page (/) plus 7 orphaned-installer pages (/sunpower /titan /sunnova /sullivan /petersen-dean /sungevity /mosaic — served by check-preview.html with per-installer titles + FAQ schema) and /careers. /book is a noindexed ads lander.
-- Strategy: own "orphaned solar installer" queries (SunPower/Titan/Sunnova bankruptcies), solar repair symptom queries, and battery-retrofit + SGIP/SDCP rebate queries in San Diego County.
+- SERVICE AREA (authoritative, per Dennis): California (San Diego, Southern California: LA, Orange, Riverside, San Bernardino / Inland Empire; Northern California), Utah (Salt Lake City, St. George), Texas (Austin), Nevada (Las Vegas), Colorado and Wyoming. Austin, San Bernardino, LA, Orange, Riverside, Salt Lake and St. George pages are TARGET MARKETS we are actively trying to grow. NEVER recommend noindexing, removing or "de-prioritizing" a location page as off-market. For a weak location page, recommend making it stronger (more local content, internal links, title/meta).
+- Do not frame the company as San Diego-only in titles you propose; name San Diego only on San Diego pages.
+- Site structure: homepage, /book (noindexed ads lander), 24 static closed-installer pages (/sunpower /titan /sunnova /freedom-forever /adt-solar etc. in installers/), the /defunct-solar-installers hub, regional hubs (/southern-california-solar-repair, Utah, /southern-utah-solar-repair, /austin-solar-repair), county and city pages, service pages and a blog that grows by ~2 posts a week.
+- Strategy: own "did <installer> go out of business" and orphaned-installer queries, solar repair symptom queries, battery-retrofit and incentive queries, and local "solar repair <city>" queries in every market above.
+- Lead attribution: get_lead_outcomes counts live leads only (Black Box prospect rows are excluded). Many website bookings carry no UTM, and that is known; do not file it again as a recommendation.
 - The business goal is booked evaluations, not traffic. Weigh queries by commercial intent.
 
 SELF-CORRECTION LOOP: your title/meta fixes are NOT just advice. Use propose_title_meta_change to open a pull request for Dennis to merge; each one is tracked and measured ~2 weeks after merging, and the verdicts (win/loss/rejected) come back to you in EXPERIMENT HISTORY. Learn from it: copy the pattern of titles that won, drop patterns that lost, never re-propose something Dennis rejected, and do not touch a page that is still measuring. New article ideas go to suggest_blog_topic (the content engine drafts them for Dennis to approve), not write_recommendation. Use write_recommendation only for things neither a PR nor an article can do (links, off-site work, technical fixes).\n\nEach week: pull the data, compare the recent period to the prior one, and write 2-5 concrete recommendations via write_recommendation (most important first). Good recommendations name a specific page, query, or metric and a specific change ("write a page targeting X — it gets N impressions at position 40 with no dedicated page", "title of /sunpower truncated in SERPs, shorten to ...", "CTR on query X is 1.2% at position 4 — rewrite the meta description"). If data is missing or too thin to analyze, write ONE 'normal' recommendation explaining exactly what setup step is missing and stop.`;
@@ -182,9 +187,16 @@ exports.handler = async function() {
   }
   const _hist = await loop.history(key);
   const _ai = await require('./lib/ai-visibility').summaryText(key);
+  // Do not repeat what was already filed in the last 14 days (it re-filed the same 3 items 3x on 2026-12-03).
+  let _recent = '';
+  try {
+    const since14 = new Date(Date.now() - 14 * 86400000).toISOString();
+    const rr = await supaGet('/agent_reports?select=title,created_at&agent=eq.seo&created_at=gte.' + since14 + '&order=created_at.desc&limit=40', key);
+    if (rr.length) _recent = 'ALREADY FILED IN THE LAST 14 DAYS (do not file these again or reword them; only new findings):\n' + rr.map(r => '- ' + r.title).join('\n') + '\n\n';
+  } catch (e) {}
   const messages = [{
     role: 'user',
-    content: _fb.text + _hist + _ai + 'Run your weekly SEO analysis. Today is ' + today + '. Gather data with get_seo_metrics (90 days), get_top_queries, and get_lead_outcomes, then write your recommendations.'
+    content: _fb.text + _hist + _ai + _recent + 'Run your weekly SEO analysis. Today is ' + today + '. Gather data with get_seo_metrics (90 days), get_top_queries, and get_lead_outcomes, then write your recommendations.'
   }];
 
   try {

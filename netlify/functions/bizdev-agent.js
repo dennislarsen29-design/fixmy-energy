@@ -186,13 +186,18 @@ async function executeTool(name, input, key) {
         '/customers?select=rep_id,setter_name,sold_type,lead_category,created_at' +
         '&created_at=gte.' + since.toISOString() + G.LIVE + '&limit=2000', key
       ));
+      // One row per PERSON: rep_id is an id ("tech4") and setter_name a name ("Dennis Larsen"),
+      // so mixing them split one person in two (the "Dennis 38% vs tech4 20%" report, 2026-11-30).
+      let names = {};
+      try { (await supaGet('/team_members?select=id,name', key)).forEach(t => { names[t.id] = t.name; }); } catch (e) {}
       const byRep = {};
+      const bump = (who, field) => { if (!byRep[who]) byRep[who] = { leads: 0, jobs: 0, set_by_them: 0 }; byRep[who][field]++; };
       rows.forEach(c => {
-        const rep = c.setter_name || c.rep_id || 'unassigned';
-        if (!byRep[rep]) byRep[rep] = { leads: 0, jobs: 0 };
-        if (c.sold_type) byRep[rep].jobs++; else byRep[rep].leads++;
+        const closer = c.rep_id ? (names[c.rep_id] || c.rep_id) : 'unassigned';
+        bump(closer, c.sold_type ? 'jobs' : 'leads');
+        if (c.setter_name && c.setter_name !== closer) bump(c.setter_name, 'set_by_them');
       });
-      return JSON.stringify({ periodDays: 30, byRep });
+      return JSON.stringify({ periodDays: 30, byRep, note: 'leads/jobs are by assigned rep; set_by_them counts leads a person set that someone else owns' });
     }
 
     case 'get_referral_pipeline': {

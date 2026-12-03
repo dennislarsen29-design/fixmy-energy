@@ -30,7 +30,7 @@ async function auditDraft(p, k) {
   if (!process.env.ANTHROPIC_KEY) return { ok: false, error: 'ANTHROPIC_KEY is not set in Netlify.' };
   const list = ((p.evidence || {}).pages || []).slice(0, 12);
   const tool = { name: 'submit_meta', description: 'Rewrite the title and meta description.', input_schema: { type: 'object', properties: { title: { type: 'string', description: '30-60 characters, keeps the page main keyword and the Solar Review brand if it fits.' }, meta: { type: 'string', description: '120-155 characters, plain, no guarantees or superlatives.' }, why: { type: 'string' } }, required: ['title', 'meta', 'why'] } };
-  const sys = 'You write SEO titles and meta descriptions for a San Diego solar repair company (Solar Review). Keep the meaning and the main keyword of the existing text, fix the length, and never add claims (no guarantee, #1, best, cheapest, no prices). Reply only through the tool.';
+  const sys = 'You write SEO titles and meta descriptions for Solar Review, a solar repair company serving California, Utah, Texas, Nevada, Colorado and Wyoming. Keep the meaning, the main keyword and any city already in the existing text; never add "San Diego" to a page that is not about San Diego; fix the length, and never add claims (no guarantee, #1, best, cheapest, no prices). Reply only through the tool.';
   const opened = [], skipped = [], batch = {};
   for (const pg of list) {
     if (opened.length >= 3) break;
