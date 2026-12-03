@@ -1476,8 +1476,16 @@ Installer names to use: SunPower, Titan Solar, Sullivan Solar, Sunnova, Freedom 
   // ══════════════════════════════════════════════════════════════════════════
   stamp('=== Phase 3: Tracerfy skip-trace ===');
 
-  const tracerfyKey = process.env.TRACERFY_API_KEY;
-  let tracerfyResult = 'skipped — TRACERFY_API_KEY not set';
+  // Pause switch (2026-12-03, per Dennis): pipeline_state 'tracerfy_paused' = 'true' skips
+  // skip-trace entirely (no credits to spend yet). Delete the row to turn it back on.
+  let tracerfyPaused = false;
+  try {
+    const tp = await supaFetch('/pipeline_state?key=eq.tracerfy_paused&select=value&limit=1');
+    const tpv = tp && tp.data && tp.data[0] ? String(tp.data[0].value) : '';
+    tracerfyPaused = /true/i.test(tpv);
+  } catch (e) {}
+  const tracerfyKey = tracerfyPaused ? null : process.env.TRACERFY_API_KEY;
+  let tracerfyResult = tracerfyPaused ? 'paused — skip-trace turned off until credits are added' : 'skipped — TRACERFY_API_KEY not set';
   let contactsAdded = 0;
 
   // Shared helper: parse a Tracerfy results CSV and write updates to DB.
