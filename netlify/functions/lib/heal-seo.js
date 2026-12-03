@@ -1,5 +1,5 @@
 // Self-healing drafts for SEO (2026-11-16, per Dennis). Nothing goes live: every change is a GitHub pull request.
-//  auditDraft(p, k):  rewrites over-long/missing titles+meta on up to 3 pages and opens one PR each through seo-loop.proposeChange
+//  auditDraft(p, k):  rewrites over-long/missing titles+meta on up to 3 pages and opens ONE combined PR through seo-loop.proposeChange
 //                     (which also records a measured experiment).
 //  pageDraft(p, k):   drafts a new city landing page from a market report, using an existing city page as the template.
 const seoLoop = require('./seo-loop');
@@ -31,12 +31,12 @@ async function auditDraft(p, k) {
   const list = ((p.evidence || {}).pages || []).slice(0, 12);
   const tool = { name: 'submit_meta', description: 'Rewrite the title and meta description.', input_schema: { type: 'object', properties: { title: { type: 'string', description: '30-60 characters, keeps the page main keyword and the Solar Review brand if it fits.' }, meta: { type: 'string', description: '120-155 characters, plain, no guarantees or superlatives.' }, why: { type: 'string' } }, required: ['title', 'meta', 'why'] } };
   const sys = 'You write SEO titles and meta descriptions for a San Diego solar repair company (Solar Review). Keep the meaning and the main keyword of the existing text, fix the length, and never add claims (no guarantee, #1, best, cheapest, no prices). Reply only through the tool.';
-  const opened = [], skipped = [];
+  const opened = [], skipped = [], batch = {};
   for (const pg of list) {
     if (opened.length >= 3) break;
     if (!seoLoop.fileFor(pg.url)) { skipped.push(pg.url); continue; }
     let r; try { r = await claudeTool(sys, 'URL: ' + pg.url + '\nCURRENT TITLE: ' + (pg.title || '(none)') + '\nCURRENT META: ' + (pg.desc || '(none)'), tool, 600); } catch (e) { skipped.push(pg.url + ' (' + e.message + ')'); continue; }
-    const out = await seoLoop.proposeChange({ page_url: pg.url, new_title: r.title, new_meta: r.meta, hypothesis: 'Site audit: ' + (r.why || 'fix length so Google does not truncate it') }, k);
+    const out = await seoLoop.proposeChange({ page_url: pg.url, new_title: r.title, new_meta: r.meta, hypothesis: 'Site audit: ' + (r.why || 'fix length so Google does not truncate it') }, k, batch);
     if (out.ok) opened.push({ page: pg.url, pr: out.pr_url }); else skipped.push(pg.url + ' (' + out.error + ')');
   }
   if (!opened.length) return { ok: false, error: 'No pull request opened. ' + skipped.slice(0, 3).join('; ') };

@@ -3293,3 +3293,8 @@ One /book visit made two leads: the partial capture and the submit fired 0.3s ap
 
 ## Customer lists + ad results read only 1,000 rows (fixed 2026-12-03)
 The first list preview showed 2 paid / 2 upsell (real: 42 / 22) because `customer-lists.js` read all customers with `limit=20000`, but PostgREST caps a request at 1,000 rows and the table holds ~43k. `ad-conversions.js` had the same problem (22.5k leads in its 95-day window). Both now filter server-side (sold or paid customers only; leads with an ad/website tag only). Same fix applied to the finance advisor's cash position (customers who can owe money or carry a cost) and the Ask Quoya admin chat (live CRM only, no Black Box). Checked: payments, commissions, job_costs, expense_transactions, marketing_expenses are all far under 1,000 rows. Any new full-table read of `customers` must filter or page — never rely on a big `limit`.
+
+## Fewer Netlify builds (2026-12-03, per Dennis — "eliminate multiple deploys")
+- `netlify.toml` `[build] ignore` skips every build that isn't production (`$CONTEXT != production`): pull requests and other branches no longer build. Only a push/merge to main deploys.
+- The SEO bot (`lib/seo-loop.js proposeChange(input, key, batch)`) now puts all fixes from one run on ONE branch (`seo/batch-<time>`) in ONE pull request; the PR title/body and its S.U.N. "waiting for your merge" item are updated as pages are added. `seo-agent.js` and `heal-seo.js auditDraft` pass a shared batch object. Experiments still get one `seo_experiments` row per page (sharing the PR number), so merge/close/measure work per page as before.
+- Still one production deploy each: every PR merge and every published blog post (content engine commits straight to main, up to 2 a week).

@@ -61,7 +61,7 @@ async function latestPageRow(page, key, onOrAfter) {
 }
 
 // ── propose: validate, open a PR with the new title/meta, record the experiment ──────────────
-async function proposeChange(input, key) {
+async function proposeChange(input, key, batch) {
   if (!process.env.GITHUB_TOKEN) return { ok: false, error: 'GITHUB_TOKEN is not set in Netlify, so a pull request cannot be opened. Write this as a normal recommendation instead.' };
   const page = pagePath(input.page_url);
   const file = fileFor(page);
@@ -88,28 +88,54 @@ async function proposeChange(input, key) {
   next = next.replace(mm[0], mm[0].replace(mm[1], esc(meta).replace(/&quot;/g, '&quot;')));
 
   const baseline = await latestPageRow(page, key);
-  const ref = await (await fetch(GH + '/git/ref/heads/main', { headers: ghH() })).json();
-  const branch = 'seo/' + page.slice(1).replace(/[^a-z0-9]+/gi, '-') + '-' + new Date().toISOString().slice(0, 10);
-  const mk = await fetch(GH + '/git/refs', { method: 'POST', headers: ghH(), body: JSON.stringify({ ref: 'refs/heads/' + branch, sha: ref.object.sha }) });
-  if (!mk.ok && mk.status !== 422) return { ok: false, error: 'Could not create branch (' + mk.status + ').' };
+  // ONE pull request per run (2026-12-03, per Dennis): every PR is its own Netlify build, so a
+  // run's fixes share one branch + one PR. The caller passes the same `batch` object to each call.
+  const b = batch || {};
+  const item = { page, title, meta, oldTitle, oldMeta, why: input.hypothesis || '(none given)', baseline };
+  if (!b.branch) {
+    const ref = await (await fetch(GH + '/git/ref/heads/main', { headers: ghH() })).json();
+    const branch = 'seo/batch-' + new Date().toISOString().slice(0, 16).replace(/[^0-9]/g, '');
+    const mk = await fetch(GH + '/git/refs', { method: 'POST', headers: ghH(), body: JSON.stringify({ ref: 'refs/heads/' + branch, sha: ref.object.sha }) });
+    if (!mk.ok && mk.status !== 422) return { ok: false, error: 'Could not create branch (' + mk.status + ').' };
+    b.branch = branch; b.items = [];
+  }
+  // read the file from the batch branch (same as main unless an earlier item touched it)
+  const fb = await fetch(GH + '/contents/' + file + '?ref=' + encodeURIComponent(b.branch), { headers: ghH() });
+  const fsha = fb.ok ? (await fb.json()).sha : fj.sha;
   const put = await fetch(GH + '/contents/' + file, { method: 'PUT', headers: ghH(), body: JSON.stringify({
-    message: 'SEO: retitle ' + page + ' (self-correction loop)', content: Buffer.from(next, 'utf8').toString('base64'), sha: fj.sha, branch }) });
+    message: 'SEO: retitle ' + page + ' (self-correction loop)', content: Buffer.from(next, 'utf8').toString('base64'), sha: fsha, branch: b.branch }) });
   if (!put.ok) return { ok: false, error: 'Could not commit the change (' + put.status + ').' };
-  const body = '**Why:** ' + (input.hypothesis || '(none given)') + '\n\n**Old title:** ' + oldTitle + '\n**New title:** ' + title +
-    '\n\n**Old meta:** ' + oldMeta + '\n**New meta:** ' + meta +
-    '\n\n**Baseline (' + (baseline ? baseline.date : 'none') + '):** ' + (baseline ? baseline.impressions + ' impressions, ' + baseline.clicks + ' clicks, pos ' + baseline.position.toFixed(1) : 'no page snapshot yet') +
-    '\n\nMerge to apply. The SEO agent measures the result ~' + MEASURE_DELAY_DAYS + ' days after the merge and records what it learned. Close without merging to reject.\n\n_Opened by the SEO self-correction loop._';
-  const pr = await fetch(GH + '/pulls', { method: 'POST', headers: ghH(), body: JSON.stringify({ title: 'SEO: ' + page + ' — new title & meta', head: branch, base: 'main', body }) });
-  if (!pr.ok) return { ok: false, error: 'Could not open the pull request (' + pr.status + ').' };
-  const pj = await pr.json();
+  b.items.push(item);
+  const prTitle = b.items.length === 1 ? 'SEO: ' + page + ' — new title & meta' : 'SEO: ' + b.items.length + ' pages — new titles & meta';
+  const body = b.items.map(function (it) {
+    return '### ' + it.page + '\n**Why:** ' + it.why + '\n\n**Old title:** ' + it.oldTitle + '\n**New title:** ' + it.title +
+      '\n\n**Old meta:** ' + it.oldMeta + '\n**New meta:** ' + it.meta +
+      '\n\n**Baseline (' + (it.baseline ? it.baseline.date : 'none') + '):** ' + (it.baseline ? it.baseline.impressions + ' impressions, ' + it.baseline.clicks + ' clicks, pos ' + it.baseline.position.toFixed(1) : 'no page snapshot yet');
+  }).join('\n\n---\n\n') +
+    '\n\nMerge to apply all of them. The SEO agent measures each page ~' + MEASURE_DELAY_DAYS + ' days after the merge and records what it learned. Close without merging to reject.\n\n_Opened by the SEO self-correction loop._';
+  let pj;
+  if (!b.pr) {
+    const pr = await fetch(GH + '/pulls', { method: 'POST', headers: ghH(), body: JSON.stringify({ title: prTitle, head: b.branch, base: 'main', body }) });
+    if (!pr.ok) return { ok: false, error: 'Could not open the pull request (' + pr.status + ').' };
+    pj = await pr.json(); b.pr = { number: pj.number, html_url: pj.html_url };
+  } else {
+    await fetch(GH + '/pulls/' + b.pr.number, { method: 'PATCH', headers: ghH(), body: JSON.stringify({ title: prTitle, body }) });
+    pj = b.pr;
+  }
   await fetch(SB + '/seo_experiments', { method: 'POST', headers: sbH(key, { Prefer: 'return=minimal' }), body: JSON.stringify({
     page_url: page, file_path: file, hypothesis: input.hypothesis || null, old_title: oldTitle, new_title: title, old_meta: oldMeta, new_meta: meta,
     pr_url: pj.html_url, pr_number: pj.number, status: 'pr_opened', baseline }) });
-  // Surface it in S.U.N. + the daily digest email so a waiting merge is never missed.
-  try { await fetch(SB + '/agent_reports', { method: 'POST', headers: sbH(key, { Prefer: 'return=minimal' }), body: JSON.stringify({
-    agent: 'seo', priority: 'high', title: 'SEO change waiting for your merge: ' + page,
-    body: 'New title: ' + title + '\nNew meta: ' + meta + '\nWhy: ' + (input.hypothesis || '') + '\nMerge the pull request to apply it; close it to reject.', action_url: pj.html_url }) }); } catch (e) {}
-  return { ok: true, pr_url: pj.html_url, baseline };
+  // Surface it in S.U.N. + the daily digest email: one waiting-merge item per pull request.
+  try {
+    const rTitle = 'SEO change waiting for your merge: ' + (b.items.length === 1 ? page : b.items.length + ' pages');
+    const rBody = b.items.map(function (it) { return it.page + '\n  New title: ' + it.title + '\n  Why: ' + it.why; }).join('\n') + '\nMerge the pull request to apply them; close it to reject.';
+    if (b.reportId) await fetch(SB + '/agent_reports?id=eq.' + b.reportId, { method: 'PATCH', headers: sbH(key, { Prefer: 'return=minimal' }), body: JSON.stringify({ title: rTitle, body: rBody }) });
+    else {
+      const rr = await fetch(SB + '/agent_reports', { method: 'POST', headers: sbH(key, { Prefer: 'return=representation' }), body: JSON.stringify({ agent: 'seo', priority: 'high', title: rTitle, body: rBody, action_url: pj.html_url }) });
+      const rj = rr.ok ? await rr.json() : []; if (rj[0]) b.reportId = rj[0].id;
+    }
+  } catch (e) {}
+  return { ok: true, pr_url: pj.html_url, baseline, pages_in_pr: b.items.length };
 }
 
 // ── verdict ─────────────────────────────────────────────────────────────────────────────────

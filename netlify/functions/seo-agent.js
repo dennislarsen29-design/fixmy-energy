@@ -126,7 +126,7 @@ async function runTool(name, input, key) {
     case 'propose_title_meta_change': {
       if (global.__seoProposals >= 3) return 'Limit reached: 3 proposals per run.';
       global.__seoProposals = (global.__seoProposals || 0) + 1;
-      return JSON.stringify(await require('./lib/seo-loop').proposeChange(input, key));
+      return JSON.stringify(await require('./lib/seo-loop').proposeChange(input, key, global.__seoBatch || (global.__seoBatch = {})));
     }
     case 'suggest_blog_topic': {
       if ((global.__seoTopics || 0) >= 3) return 'Limit reached: 3 topics per run.';
@@ -189,7 +189,7 @@ exports.handler = async function() {
 
   try {
     let turns = 0, wrote = 0;
-    const tools = DATA_TOOLS.concat([WRITE_TOOL, PROPOSE_TOOL, TOPIC_TOOL]); global.__seoTopics = 0;
+    const tools = DATA_TOOLS.concat([WRITE_TOOL, PROPOSE_TOOL, TOPIC_TOOL]); global.__seoTopics = 0; global.__seoProposals = 0; global.__seoBatch = {};
     while (turns++ < 10) {
       const response = await callClaude(messages, tools, SYSTEM);
       messages.push({ role: 'assistant', content: response.content });
