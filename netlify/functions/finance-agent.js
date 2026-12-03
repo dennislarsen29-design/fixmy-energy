@@ -270,8 +270,15 @@ async function executeTool(name, input, key, cache) {
     }
 
     case 'get_cash_position': {
-      const custs = await supaGet('/customers?select=id,first_name,last_name,invoice_amount,invoice_status,sold_type,step,disposition_exit&limit=3000', key);
+      // Only customers that can owe money or carry a job cost (the database returns at most
+      // 1,000 rows per request; the table holds ~43k, mostly Black Box).
+      const CSEL = '/customers?select=id,first_name,last_name,invoice_amount,invoice_status,sold_type,step,disposition_exit';
+      const custs = await supaGet(CSEL + '&or=(invoice_amount.gt.0,sold_type.not.is.null)&order=id.asc&limit=1000', key);
       const byId = {}; custs.forEach(c => { byId[c.id] = c; });
+      const costIds = [...new Set(b.costs.map(c => c.customer_id).filter(id => id && !byId[id]))];
+      for (let i = 0; i < costIds.length; i += 150) {
+        (await supaGet(CSEL + '&id=in.(' + costIds.slice(i, i + 150).join(',') + ')', key)).forEach(c => { byId[c.id] = c; });
+      }
       const paysByCust = {};
       b.pays.forEach(p => { if ((p.category || 'revenue') === 'revenue' && p.customer_id) paysByCust[p.customer_id] = (paysByCust[p.customer_id] || 0) + (parseFloat(p.amount) || 0); });
       let outstanding = 0, outstandingCount = 0;

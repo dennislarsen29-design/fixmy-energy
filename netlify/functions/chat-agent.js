@@ -39,8 +39,8 @@ exports.handler = async function(event) {
     const cutoff30 = new Date(Date.now() - 30 * 86400000).toISOString();
 
     const [all, stalled, spend, agentReports] = await Promise.all([
-      supaGet('/customers?select=id,first_name,last_name,phone,lead_category,sold_type,step,solar_status,lead_source,rep_id,setter_name,invoice_amount,deposit_status,assigned_ops,lead_temp,created_at,address,notes,original_installer,install_year&limit=2000', key),
-      supaGet('/customers?select=id,first_name,last_name,phone,lead_category,sold_type,step,solar_status,lead_source,setter_name,lead_temp,created_at&sold_type=is.null&created_at=lte.' + cutoff14 + '&order=created_at.asc&limit=100', key),
+      supaGet('/customers?select=id,first_name,last_name,phone,lead_category,sold_type,step,solar_status,lead_source,rep_id,setter_name,invoice_amount,deposit_status,assigned_ops,lead_temp,created_at,address,notes,original_installer,install_year&and=(or(black_box.is.null,black_box.eq.false),or(lead_source.is.null,lead_source.neq.orphaned_list),or(archived.is.null,archived.eq.false))&order=created_at.desc&limit=1000', key),
+      supaGet('/customers?select=id,first_name,last_name,phone,lead_category,sold_type,step,solar_status,lead_source,setter_name,lead_temp,created_at&sold_type=is.null&created_at=lte.' + cutoff14 + '&and=(or(black_box.is.null,black_box.eq.false),or(lead_source.is.null,lead_source.neq.orphaned_list),or(archived.is.null,archived.eq.false))&order=created_at.asc&limit=100', key),
       supaGet('/marketing_expenses?select=*&order=expense_date.desc&limit=30', key),
       supaGet('/agent_reports?select=agent,title,body,priority,created_at&reviewed=eq.false&order=created_at.desc&limit=10', key),
     ]);
