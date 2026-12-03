@@ -137,6 +137,20 @@ exports.handler = async function(event) {
   const inboundSource = payload.source || 'inbound_web';
   const isPartial     = inboundSource === 'book_page_partial' || inboundSource === 'homepage_partial';
 
+  // Spam guard (2026-12-03, per Dennis): a robocaller from a toll-free number made a
+  // nameless "lead" through a GHL workflow. Never CREATE a lead (or hot alert) when the
+  // caller is a toll-free number with no email/address, or when a GHL event carries only
+  // a phone (no name, email, address or appointment time). Existing leads still update.
+  if (!existingId) {
+    const tollFree = /^8(00|33|44|55|66|77|88)/.test(String(digits || ''));
+    const isWebForm = /^(book_page_|homepage_)/.test(inboundSource);
+    const phoneOnly = !firstName && !lastName && !email && !address && !diagnosticDate;
+    if ((tollFree && !email && !address) || (!isWebForm && phoneOnly)) {
+      console.warn('GHL inbound: skipped likely spam', { digits, inboundSource, tollFree, phoneOnly });
+      return { statusCode: 200, headers: corsHeaders, body: JSON.stringify({ skipped: tollFree ? 'toll_free_number' : 'phone_only_no_details' }) };
+    }
+  }
+
   // Human-readable capture note by source
   let noteText;
   if (isPartial) {
