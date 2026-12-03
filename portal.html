@@ -35712,8 +35712,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         // off when the automations SHOULD go out (e.g. the homeowner is live on the line
         // right now) — safe to show for every role, including admin's "Quoya" inbound
         // type, since it does nothing unless the lead category is fixmy.
+        // Customer notice moved to Text / Email checkboxes beside Create Lead (2026-12-03, per Dennis),
+        // same as the Schedule box. Both start unchecked = nothing is sent.
         '<input type="hidden" id="nlNoAutomation" value="1"/>'+
-        '<div id="nlAutoNote">'+nlAutomationNoteHtml(true)+'</div>'+
         _nlAiControlsHtml()+
         // Business Line picker removed 2026-11-02, per Dennis ("old news"). The category
         // still lives in the hidden #nlLeadCat below (default fixmy); Kin Appointment as
@@ -35825,6 +35826,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             '<input type="hidden" id="nlSlotEndISO" value=""/>'+
           '</div>'
         : '')+
+        '<div id="nlNotifyWrap" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:4px 0 10px;font-size:0.76rem;color:#bbb;"><span style="color:#888;">Tell the customer about the appointment:</span><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="nlNotifySms" onchange="nlSyncNotify()" style="width:auto;"/> Text</label><label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="nlNotifyEmail" onchange="nlSyncNotify()" style="width:auto;"/> Email</label><span id="nlNotifyHint" style="color:#777;">Nothing will be sent.</span></div>'+
         '<div class="editor-footer">'+
           '<button class="lead-btn lime" style="padding:12px 28px;" onclick="createNewLead()">Create Lead</button>'+
           '<button class="lead-btn ghost" style="padding:12px 20px;" onclick="closeLeadEditor()">Cancel</button>'+
@@ -36161,10 +36163,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     // Dennis or Ronda on a call (automations should NOT fire by default). Either can
     // still be flipped manually afterward via nlSetNoAutomation — this only sets the
     // starting point when the lead type changes.
-    var noAutoEl = document.getElementById('nlNoAutomation');
-    if (noAutoEl) noAutoEl.value = (type === 'inbound') ? '0' : '1';
-    var note = document.getElementById('nlAutoNote');
-    if (note) note.innerHTML = nlAutomationNoteHtml(noAutoEl ? noAutoEl.value === '1' : type !== 'inbound');
+    // (2026-12-03) Notices default OFF for every lead type; the rep ticks Text / Email to send one.
   }
 
   // Explicit "No Automations" toggle — 2026-08-18, per Dennis. Both he and Ronda take
@@ -36188,9 +36187,18 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   function nlSetNoAutomation(on) {
     var el = document.getElementById('nlNoAutomation');
     if (el) el.value = on ? '1' : '0';
-    var note = document.getElementById('nlAutoNote');
-    if (note) note.innerHTML = nlAutomationNoteHtml(on);
+    if (on) { ['nlNotifySms','nlNotifyEmail'].forEach(function(id){ var b = document.getElementById(id); if (b) b.checked = false; }); }
+    nlSyncNotify();
   }
+  function nlNotifyCh() {
+    return { sms: !!(document.getElementById('nlNotifySms')||{}).checked, email: !!(document.getElementById('nlNotifyEmail')||{}).checked };
+  }
+  window.nlSyncNotify = function() {
+    var ch = nlNotifyCh(), on = ch.sms || ch.email;
+    var el = document.getElementById('nlNoAutomation'); if (el) el.value = on ? '0' : '1';
+    var h = document.getElementById('nlNotifyHint');
+    if (h) h.textContent = on ? ('Will send: ' + [ch.sms ? 'text' : '', ch.email ? 'email' : ''].filter(Boolean).join(' + ') + ' (only if an appointment time is set).') : 'Nothing will be sent.';
+  };
 
   var _nlRefTimer = null, _nlRefSeq = 0;
   window.nlReferrerLookup = function() {
@@ -37628,7 +37636,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       // see nlLoadFixmySlots), the confirmation panel showed NOTHING about whether
       // automations were suppressed. Reported live 2026-09-22 as "Dennis's Lead capture
       // is not showing the update w/No Notifications auto on with the toggle."
-      var _isSetterType = (document.getElementById('nlNoAutomation')||{}).value === '1';
+      var _nlCh = nlNotifyCh();
+      if (_isKinLead) _nlCh = { sms:false, email:false };
+      var _isSetterType = !(_nlCh.sms || _nlCh.email);
+      var _nlNoticeNote = '';
       var _ghlBookOk = null, _ghlBookFailReason = '';
       if (_fixmyRealBooking) {
         try {
@@ -37650,7 +37661,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             // here, leaving THIS lead's arrival_window forever null even though the
             // booking call itself ran (found 2026-08-26 — "TestRondaSetter"'s real
             // row stayed unconfirmed while a March test row absorbed the write).
-            body: JSON.stringify({ firstName: first, lastName: newLead.last_name||'', phone: phone, email: email, address: addr, startISO: fixmySlotStart, endISO: fixmySlotEnd, notify: (_isKinLead ? false : !_isSetterType), virtual: _nlVirtual ? true : undefined, customerId: data && data.id })
+            body: JSON.stringify({ firstName: first, lastName: newLead.last_name||'', phone: phone, email: email, address: addr, startISO: fixmySlotStart, endISO: fixmySlotEnd, notify: false, virtual: _nlVirtual ? true : undefined, customerId: data && data.id })
           });
           var _bookResult = await _bookResp.json();
           // Matches the same real-booking truth test used on Doors/Dialer commits —
@@ -37658,6 +37669,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           _ghlBookOk = !!(_bookResp.ok && _bookResult && _bookResult.ok && _bookResult.appointmentId && !_bookResult.apptError);
           if (!_ghlBookOk) { _ghlBookFailReason = (_bookResult && (_bookResult.apptError || _bookResult.error)) || 'GHL did not confirm the appointment'; console.warn('ghl-book failed:', _bookResult); }
           var _custId = data && data.id;
+          // Record the evaluation as a calendar event (same as the Schedule box) and, if Text/Email was
+          // ticked, send OUR notice on just those channels. Virtual bookings already got theirs from ghl-book.
+          if (_ghlBookOk && _custId && !_nlVirtual && window.schedSaveQuiet) {
+            try {
+              _nlNoticeNote = await window.schedSaveQuiet(_custId, 'Solar Evaluation', fixmySlotStart, fixmySlotEnd, { notify: _isSetterType ? false : _nlCh });
+              var _cl2 = supabase.createClient(SUPA_URL, SUPA_KEY);
+              var _ap = await _cl2.from('appointments').select('id,notes').eq('customer_id', _custId).eq('event_type', 'Solar Evaluation').eq('status', 'scheduled').order('updated_at', { ascending:false }).limit(1);
+              if (_ap.data && _ap.data[0] && String(_ap.data[0].notes||'').indexOf('ghl=') < 0) await _cl2.from('appointments').update({ notes: ((_ap.data[0].notes||'') + ' ghl=' + _bookResult.appointmentId).trim() }).eq('id', _ap.data[0].id);
+            } catch (_ne) { _nlNoticeNote = '&#9888; The customer notice did not send (' + (_ne.message||_ne) + ').'; }
+          }
           if (_custId && nlLeadSrcEl && nlLeadSrcEl.value) {
             await client.from('customers').update({ lead_source: nlLeadSrcEl.value }).eq('id', _custId);
           }
@@ -37693,7 +37714,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       var _autoStatusHtml =
         '<div style="text-align:left;margin-top:14px;padding:10px 14px;border-radius:10px;font-size:0.74rem;'+
         (_isSetterType ? 'background:rgba(255,170,0,0.08);border:1px solid rgba(255,170,0,0.25);color:#ffaa00;' : 'background:rgba(141,198,63,0.08);border:1px solid rgba(141,198,63,0.25);color:#8DC63F;')+
-        '">'+(_isSetterType ? ((_nlVirtual && typeof _bookResult !== 'undefined' && _bookResult && _bookResult.virtualNotice && _bookResult.virtualNotice.ok) ? '&#128222; <strong>No Automations</strong> &mdash; the usual confirmation was held back, but the video-call message above still went out because the customer needs the Meet link.' : '&#128222; <strong>No Automations</strong> &mdash; no confirmation SMS/email was sent to the customer.') : '&#127760; <strong>Automations ON</strong> &mdash; a confirmation SMS/email was sent to the customer.')+
+        '">'+(_isSetterType ? ((_nlVirtual && typeof _bookResult !== 'undefined' && _bookResult && _bookResult.virtualNotice && _bookResult.virtualNotice.ok) ? '&#128222; <strong>No Automations</strong> &mdash; the usual confirmation was held back, but the video-call message above still went out because the customer needs the Meet link.' : '&#128222; <strong>No notice</strong> &mdash; Text and Email were unchecked, so nothing was sent to the customer.') : ('&#128232; <strong>Customer notice</strong> &mdash; ' + ((_ghlBookOk === true && !_nlVirtual) ? ([_nlCh.sms ? 'text' : '', _nlCh.email ? 'email' : ''].filter(Boolean).join(' + ') + ' requested.' + (_nlNoticeNote ? ' ' + _nlNoticeNote : '')) : 'nothing sent, because no appointment was booked.')))+
         '</div>';
       var _setterDiagHtml = '';
       if (typeof _isSetterType !== 'undefined' && _isSetterType && typeof _bookResult !== 'undefined' && _bookResult) {
