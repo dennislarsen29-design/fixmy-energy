@@ -8,7 +8,11 @@ exports.handler = async function (event) {
   const cors = { 'Access-Control-Allow-Origin': OK.indexOf(origin) > -1 ? origin : OK[0], 'Content-Type': 'application/json' };
   const J = (c, o) => ({ statusCode: c, headers: cors, body: JSON.stringify(o) });
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: cors, body: '' };
-  if (OK.indexOf(origin) < 0 && !/\.netlify\.app$/.test(origin.replace(/^https?:\/\//, ''))) return J(403, { error: 'forbidden' });
+  // A same-site GET from the portal carries no Origin header, so fall back to the browser's Sec-Fetch-Site /
+  // Referer (this was 403-ing every S.U.N. load, which showed as "Meta could not be reached").
+  const h = event.headers || {};
+  const sameSite = (h['sec-fetch-site'] === 'same-origin') || /^https:\/\/(www\.)?fixmy\.energy\//.test(h.referer || h.referrer || '');
+  if (OK.indexOf(origin) < 0 && !/\.netlify\.app$/.test(origin.replace(/^https?:\/\//, '')) && !(origin === '' && sameSite)) return J(403, { error: 'forbidden' });
   const token = process.env.META_ADS_TOKEN;
   if (!token) return J(200, { ok: false, reason: 'not_configured' });
   const acct = String(process.env.META_AD_ACCOUNT_ID || '2741612295961694').replace(/^act_/, '');
@@ -48,6 +52,14 @@ exports.handler = async function (event) {
       });
     } catch (e) { audit = {}; }
     rows.forEach(function (r) { r.audit = audit[r.ad_id] || null; });
-    return J(200, { ok: true, range: preset, rows: rows, truncated: !!(j.paging && j.paging.next) });
+    // Pixel health (read-only): when Meta last received an event from the fixmy.energy pixel.
+    let pixel = null;
+    try {
+      const pid = process.env.META_PIXEL_ID || '955546210177969';
+      const pr = await fetch('https://graph.facebook.com/v21.0/' + pid + '?fields=name,last_fired_time,is_unavailable&access_token=' + encodeURIComponent(token));
+      const pj = await pr.json().catch(() => ({}));
+      pixel = pj.error ? { ok: false, detail: pj.error.message } : { ok: true, name: pj.name, last_fired_time: pj.last_fired_time || null, is_unavailable: !!pj.is_unavailable };
+    } catch (e) { pixel = { ok: false, detail: String(e.message || e) }; }
+    return J(200, { ok: true, range: preset, rows: rows, truncated: !!(j.paging && j.paging.next), pixel: pixel });
   } catch (e) { return J(200, { ok: false, reason: 'network', detail: String(e.message || e) }); }
 };
