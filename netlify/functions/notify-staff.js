@@ -19,6 +19,16 @@ async function diagFindings(id, doFetch, H) {
   const rlKey = 'staffalert_diag_findings_' + id + '_' + String(f.submitted_at).slice(0, 19);
   const rl = ((await get('/pipeline_state?key=eq.' + encodeURIComponent(rlKey) + '&select=value')) || [])[0];
   if (rl) return out(200, { ok: true, skipped: 'already_sent' });
+  // Repeat taps / quick resubmits: one alert per customer per 10 minutes. The claim is written BEFORE sending
+  // (insert-or-ignore), so two calls arriving together can't both send (2026-12-04, Joanne Ehasz got 4 of each).
+  const bucket = Math.floor(Date.now() / 600000);
+  const prevKey = 'staffalert_diagf_' + id + '_' + (bucket - 1);
+  const prev = ((await get('/pipeline_state?key=eq.' + encodeURIComponent(prevKey) + '&select=value')) || [])[0];
+  if (prev) { let pv = prev.value; try { pv = typeof pv === 'string' ? JSON.parse(pv) : pv; } catch (e) {} if (pv && pv.ts && Date.now() - pv.ts < 600000) return out(200, { ok: true, skipped: 'recent' }); }
+  const claimKey = 'staffalert_diagf_' + id + '_' + bucket;
+  const cr = await doFetch(SUPA_URL + '/rest/v1/pipeline_state', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'resolution=ignore-duplicates,return=representation' }), body: JSON.stringify({ key: claimKey, value: JSON.stringify({ ts: Date.now() }), updated_at: new Date().toISOString() }) }).catch(() => null);
+  const claimed = cr && cr.ok ? await cr.json().catch(() => []) : null;
+  if (Array.isArray(claimed) && !claimed.length) return out(200, { ok: true, skipped: 'recent' });
   const name = ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || 'A customer';
   const fix = { swap: 'swap needed', repair: 'repair needed', nothing: 'nothing needed', unsure: 'fix not sure yet' }[f.fix] || '';
   const msg = 'Diagnostic findings are in for ' + name + (fix ? ' — ' + fix : '') + (f.cause ? ': ' + String(f.cause).slice(0, 120) : '') + '. Open the job, review the findings and photos, then BOOK THE DIAGNOSTIC EVALUATION (Results Review) with the customer and build the upgrade path.';
@@ -47,6 +57,9 @@ async function diagFindings(id, doFetch, H) {
   const anyOk = results.some(r => r.ok) || emailResults.some(r => r.ok);
   if (anyOk) {
     await doFetch(SUPA_URL + '/rest/v1/pipeline_state', { method: 'POST', headers: Object.assign({}, H, { Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: rlKey, value: JSON.stringify({ ts: Date.now() }), updated_at: new Date().toISOString() }) }).catch(() => {});
+  } else if (Array.isArray(claimed) && claimed.length) {
+    // nothing went out: release the claim so a retry can send
+    await doFetch(SUPA_URL + '/rest/v1/pipeline_state?key=eq.' + encodeURIComponent(claimKey), { method: 'DELETE', headers: H }).catch(() => {});
   }
   return out(200, { ok: anyOk, results, emailResults });
 }
