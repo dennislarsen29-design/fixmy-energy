@@ -36,6 +36,25 @@ exports.handler = async function (event) {
       return J(200, { ok: true, settings: pub, audiences: M.AUDIENCES, campaigns: out });
     }
 
+    if (b.action === 'track') {
+      // Read-only: asks Lob where each live (printed) card is. Test cards never mail, so they are skipped.
+      const s2 = await M.settings();
+      if (!/^live_/.test(s2.live_key || '')) return J(400, { error: 'no_live_key' });
+      const pcs = await M.rest('mail_pieces?select=id,code,lob_id,sent_at,to_address&mode=eq.live&lob_id=not.is.null&order=sent_at.desc&limit=' + Math.min(50, Number(b.limit) || 20));
+      const out = [];
+      for (const p of pcs) {
+        try {
+          const r = await fetch('https://api.lob.com/v1/postcards/' + encodeURIComponent(p.lob_id), { headers: { Authorization: 'Basic ' + Buffer.from(s2.live_key + ':').toString('base64') } });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) { out.push({ code: p.code, error: 'Lob HTTP ' + r.status }); continue; }
+          const ev = (j.tracking_events || []).map(e => ({ name: e.name, type: e.type, at: e.time || e.date_created, location: e.location || null }));
+          out.push({ code: p.code, city: (p.to_address || {}).address_city, sent_at: p.sent_at, send_date: j.send_date || null,
+            expected_delivery_date: j.expected_delivery_date || null, latest: ev.length ? ev[ev.length - 1] : null, events: ev });
+        } catch (e) { out.push({ code: p.code, error: String(e.message || e).slice(0, 200) }); }
+      }
+      return J(200, { ok: true, pieces: out });
+    }
+
     if (b.action === 'preview' || b.action === 'create') {
       if (!M.AUDIENCES[b.audience]) return J(400, { error: 'bad_audience' });
       const params = Object.assign({}, b.params || {});
