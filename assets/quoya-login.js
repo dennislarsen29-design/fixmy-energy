@@ -46,7 +46,7 @@
     tick('signin'); markNow();
     // the dashboard replacing its "Loading..." placeholder = rendered
     var body = document.getElementById('dashBody');
-    if (body) { obs = new MutationObserver(check); obs.observe(body, { childList: true, subtree: true }); }
+    if (body) { obs = new MutationObserver(check); obs.observe(body, { childList: true, subtree: true }); setTimeout(check, 0); }
     endTimer = setTimeout(function () { finish(); }, 15000);   // never hold anyone behind the video
   }
   function markNow() { if (!list) return; var next = list.querySelector('li:not(.done)'); list.querySelectorAll('li').forEach(function (l) { l.classList.toggle('now', l === next); }); }
@@ -54,7 +54,7 @@
   function check() {
     var body = document.getElementById('dashBody'); if (!body) return;
     var txt = (body.textContent || '').trim();
-    if (!txt || /^Loading\.*$/.test(txt)) return;
+    if (!txt || /^Loading[\w\s]*\.*$/.test(txt)) return;
     if (document.querySelector('.sun-brief')) { tick('briefing'); finish(); return; }
     if (mode !== 'admin') { tick('account'); tick('ready'); finish(); return; }
     // admin, but not S.U.N. (classic view or an error message): give S.U.N. a moment, then let go
