@@ -149,6 +149,23 @@ async function pickVersion(token) {
   }
   throw new Error('no API version answered');
 }
+// imageAsset: { fetchUrl: 'https://fixmy.energy/...' } → fetched here and sent as base64 data,
+// so an image upload job doesn't need megabytes pasted into app_config. fixmy.energy images only.
+async function inlineImages(node) {
+  if (Array.isArray(node)) { for (const x of node) await inlineImages(x); return; }
+  if (!node || typeof node !== 'object') return;
+  if (node.imageAsset && node.imageAsset.fetchUrl) {
+    const u = new URL(node.imageAsset.fetchUrl);
+    if (u.protocol !== 'https:' || !/^(www\.)?fixmy\.energy$/.test(u.hostname)) throw new Error('image fetch: only https://fixmy.energy allowed');
+    const r = await fetch(u.toString());
+    const ct = r.headers.get('content-type') || '';
+    if (!r.ok || !/^image\/(jpeg|png|gif)/.test(ct)) throw new Error('image fetch failed: HTTP ' + r.status + ' ' + ct + ' ' + u.pathname);
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 5 * 1024 * 1024) throw new Error('image too large: ' + u.pathname);
+    node.imageAsset = { data: buf.toString('base64') };
+  }
+  for (const k of Object.keys(node)) await inlineImages(node[k]);
+}
 async function mutate(ver, token, customerId, operations, validateOnly, partialFailure) {
   const r = await fetch('https://googleads.googleapis.com/' + ver + '/customers/' + customerId + '/googleAds:mutate', {
     method: 'POST',
@@ -192,7 +209,8 @@ async function runJobs() {
         j.result = rows.slice(0, j.max_rows || 500); j.row_count = rows.length; j.status = 'done';
       } else if (j.type === 'mutate') {
         if (!j.validate_only && j.approved !== true) { j.status = 'waiting_approval'; continue; }
-        const m = await mutate(ver, token, String(j.customer_id), j.operations || [], j.validate_only, j.partial_failure);
+        const ops = JSON.parse(JSON.stringify(j.operations || [])); await inlineImages(ops);
+        const m = await mutate(ver, token, String(j.customer_id), ops, j.validate_only, j.partial_failure);
         j.result = m.body; j.http = m.status; j.status = m.ok ? 'done' : 'failed';
       } else { j.status = 'failed'; j.error = 'unknown type'; }
     } catch (e) {
