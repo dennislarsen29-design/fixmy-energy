@@ -3304,3 +3304,6 @@ The "No Automations" on/off toggle at the top of the New Lead form is replaced b
 
 ## Spam lead guard (2026-12-03, per Dennis — "TOLL FREE CALL" robocaller)
 `ghl-inbound.js` never CREATES a lead (so no hot alert) when the phone is toll-free (800/833/844/855/866/877/888) with no email/address, or when a non-website (GHL) event carries only a phone (no name, email, address or appointment time). Existing leads still update. The "<name> booked an Evaluation for" text is a GHL workflow, not our code: add a filter there (e.g. skip contacts with no first name) or it still texts on spam. SoCal PMax business name swapped to "Solar Review FixMy.Energy" via the API (asset 445407294248).
+
+## Approved wording: evaluation (2026-12-04, per Dennis)
+"Free 15-point solar evaluation" is approved, accurate wording for customer-facing copy (scripts, ads, videos, emails). The Tech evaluation takes **about 20 minutes** (not an hour); the call, door and battery scripts say so. The new-solar (Axia) visit line still says "about an hour" until Dennis confirms its length.
