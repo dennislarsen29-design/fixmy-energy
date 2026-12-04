@@ -1,5 +1,5 @@
 // Content engine — portal API (Agents -> Content). Origin-allowlisted like the other internal functions.
-// actions: list | update | approve | unapprove | reject | publish_now | accounts | save_accounts | nextdoor_done
+// actions: list | update | approve | unapprove | reject | publish_now | accounts | save_accounts | nextdoor_done | instagram_done
 const C = require('./lib/content');
 const P = require('./content-publish');
 const OK = ['https://fixmy.energy', 'https://www.fixmy.energy'];
@@ -67,9 +67,10 @@ exports.handler = async function (event) {
       return J(200, { ok: true, row: upd[0] });
     }
 
-    if (b.action === 'nextdoor_done') {
+    if (b.action === 'nextdoor_done' || b.action === 'instagram_done') {
       const r = await one(); if (!r) return J(404, { error: 'not_found' });
-      const res = Object.assign({}, r.results || {}); res.nextdoor = { status: 'published', detail: 'posted by hand', at: new Date().toISOString() };
+      const chn = b.action === 'instagram_done' ? 'instagram' : 'nextdoor';
+      const res = Object.assign({}, r.results || {}); res[chn] = { status: 'published', detail: 'posted by hand', at: new Date().toISOString() };
       const upd = await C.sbPatch('/content_posts?id=eq.' + id, { results: res }, key);
       return J(200, { ok: true, row: upd[0] });
     }
