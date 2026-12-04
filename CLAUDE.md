@@ -3307,3 +3307,6 @@ The "No Automations" on/off toggle at the top of the New Lead form is replaced b
 
 ## Approved wording: evaluation (2026-12-04, per Dennis)
 "Free 15-point solar evaluation" is approved, accurate wording for customer-facing copy (scripts, ads, videos, emails). The Tech evaluation takes **about 20 minutes** (not an hour); the call, door and battery scripts say so. The new-solar (Axia) visit line still says "about an hour" until Dennis confirms its length.
+
+## Quoya immersive sign-in (2026-12-04, per Dennis)
+Portal sign-in plays the Higgsfield "Quoya Dark/Light — Immersive Login" video (`assets/quoya-login.js` + `.css`; videos `assets/video/quoya-{dark,light}-{1280,854}.mp4`, posters `assets/quoya-{dark,light}-poster.jpg`, ~0.5 MB each, crossfaded to loop and slowed 1.6×). Theme follows `PvTheme.effective()` and swaps live. When `#loginBox` hides (manual or auto sign-in) a loading panel shows steps; each ticks only on `QuoyaLogin.tick(key)` (admin: `leads` after the customers load, `payments`/`commissions` from S.U.N.'s `wrap()`); it ends when the dashboard renders (`.sun-brief` for admin, any non-"Loading..." content otherwise; 15 s cap), the core flies into Quoya's S.U.N. portrait and the layer is removed. `QuoyaLogin.mode('admin')` is called at the top of `loadAdminDashboard`. Reduced motion / Save-Data / 2G = still image. S.U.N. itself has no video.
